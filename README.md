@@ -30,67 +30,6 @@ The crate depends on `indexmap` and can be embedded in Rust applications.
 
 These upstream materials are the references for Portugol Studio 2.0 compatibility. This repository provides an independent Rust implementation.
 
-## Original language references
-
-- [Portugol Studio official site (UNIVALI LITE)](https://univali-lite.github.io/Portugol-Studio/)
-- [Upstream Portugol Studio source repository](https://github.com/UNIVALI-LITE/Portugol-Studio)
-
-These upstream materials are the references for Portugol Studio 2.0 compatibility. This repository provides an independent Rust implementation.
-
-## Source example
-
-```por
-programa {
-  funcao inicio() {
-    escreva("Olá, Portugol!")
-  }
-}
-```
-
-## Use
-
-Add the crate as a dependency:
-
-```toml
-[dependencies]
-potoo-portugol-interpreter = { git = "https://github.com/diegopn/potoo-portugol-studio-2-interpreter.git", rev = "0e7e799b83daa80a3e8189327d5d7f9126ae69ef" }
-```
-
-Provide input and output through `RuntimeIo`, then call `execute`:
-
-```rust
-use potoo_portugol_interpreter::{RuntimeIo, execute};
-
-struct Console;
-
-impl RuntimeIo for Console {
-    fn write(&mut self, text: &str) {
-        print!("{text}");
-    }
-
-    fn read_line(&mut self) -> Result<String, String> {
-        let mut input = String::new();
-        std::io::stdin()
-            .read_line(&mut input)
-            .map_err(|error| error.to_string())?;
-        Ok(input.trim_end_matches(['\r', '\n']).to_owned())
-    }
-}
-
-fn main() -> Result<(), Vec<potoo_portugol_interpreter::Diagnostic>> {
-    let source = r#"programa {
-  funcao vazio inicio() {
-    escreva("Olá, Portugol!")
-  }
-}"#;
-    execute(source, &mut Console)
-}
-```
-
-Call `parse` instead of `execute` when a host needs to inspect the public syntax tree without running the program.
-
-`RuntimeIo::clear_output` can be implemented by hosts that want to handle `limpa()`; its default implementation does nothing. `execute_with_options` accepts limits for executed statements, output bytes, string values, total allocated array elements, and time spent waiting. The defaults are 1,000,000 steps, 1 MiB of output, 1 MiB per string, 100,000 array elements, and 30 seconds of waiting per run. Recursive calls are capped at 32 levels to protect the host stack, and the parser rejects statement or expression nesting beyond 128 levels.
-
 ## Supported language features
 
 - `programa`, typed and `vazio` functions, parameters, return values, and global variables
@@ -118,15 +57,29 @@ This crate targets **Portugol Studio 2.0**. The [Potoo language reference](https
 
 The interpreter does not claim full compatibility yet: its parser reports the first lexical or syntax error, and graphics, keyboard, mouse, audio, HTTP, file, and calendar behavior depends on the host implementing the corresponding `RuntimeIo` callbacks. The Potoo IDE now provides GTK host handlers for graphics, keyboard, mouse, and audio, but those interactive features still need manual validation on each supported desktop platform. Runtime diagnostics include a source line and column.
 
+## Source example
+
+```por
+programa {
+  funcao inicio() {
+    escreva("Olá, Portugol!")
+  }
+}
+```
+
 ## Development
 
-Run these commands from the repository root:
+Use Rust 1.93 or later for local development. Run these commands from the repository root:
 
 ```sh
 cargo fmt --all -- --check
-cargo check
-cargo test
+cargo check --locked
+cargo test --locked --all-targets
 ```
+
+## License
+
+This project is licensed under [GPL-3.0-or-later](LICENSE).
 
 ## Support
 
@@ -224,7 +177,6 @@ potoo-portugol-studio-2 example.por
 
 On macOS, add the `export PATH="$HOME/.local/bin:$PATH"` line to `~/.zprofile` to keep the command available in future sessions.
 
-
 ## Install from source
 
 With Rust 1.93 or later and network access, Cargo can install the command directly from its tagged source:
@@ -235,12 +187,47 @@ cargo install --git https://github.com/diegopn/potoo-portugol-studio-2-interpret
 
 ## Use as a Rust library
 
+Add the crate as a dependency:
+
 ```toml
 [dependencies]
 potoo-portugol-interpreter = { git = "https://github.com/diegopn/potoo-portugol-studio-2-interpreter.git", rev = "0e7e799b83daa80a3e8189327d5d7f9126ae69ef" }
 ```
 
-The library API lets Rust applications provide their own `RuntimeIo` implementation.
+Provide input and output through `RuntimeIo`, then call `execute`:
+
+```rust
+use potoo_portugol_interpreter::{RuntimeIo, execute};
+
+struct Console;
+
+impl RuntimeIo for Console {
+    fn write(&mut self, text: &str) {
+        print!("{text}");
+    }
+
+    fn read_line(&mut self) -> Result<String, String> {
+        let mut input = String::new();
+        std::io::stdin()
+            .read_line(&mut input)
+            .map_err(|error| error.to_string())?;
+        Ok(input.trim_end_matches(['\r', '\n']).to_owned())
+    }
+}
+
+fn main() -> Result<(), Vec<potoo_portugol_interpreter::Diagnostic>> {
+    let source = r#"programa {
+  funcao vazio inicio() {
+    escreva("Olá, Portugol!")
+  }
+}"#;
+    execute(source, &mut Console)
+}
+```
+
+Call `parse` instead of `execute` when a host needs to inspect the public syntax tree without running the program.
+
+`RuntimeIo::clear_output` can be implemented by hosts that want to handle `limpa()`; its default implementation does nothing. `execute_with_options` accepts limits for executed statements, output bytes, string values, total allocated array elements, and time spent waiting. The defaults are 1,000,000 steps, 1 MiB of output, 1 MiB per string, 100,000 array elements, and 30 seconds of waiting per run. Recursive calls are capped at 32 levels to protect the host stack, and the parser rejects statement or expression nesting beyond 128 levels.
 
 ## DOI and citation
 
