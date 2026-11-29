@@ -247,7 +247,10 @@ impl<'a> Interpreter<'a> {
     }
 
     fn run(&mut self) -> Result<Value, Diagnostic> {
-        match self.execute_statements(&self.global_statements.clone())? {
+        let statements = std::mem::take(&mut self.global_statements);
+        let flow = self.execute_statements(&statements);
+        self.global_statements = statements;
+        match flow? {
             Flow::Normal => {}
             Flow::Return(_) => {
                 return Err(Diagnostic::new(

@@ -53,8 +53,8 @@ pub struct Token {
     pub column: usize,
 }
 
-struct Scanner {
-    chars: Vec<char>,
+struct Scanner<'a> {
+    source: &'a str,
     current: usize,
     line: usize,
     column: usize,
@@ -63,10 +63,10 @@ struct Scanner {
     tokens: Vec<Token>,
 }
 
-impl Scanner {
-    fn new(source: &str) -> Self {
+impl<'a> Scanner<'a> {
+    fn new(source: &'a str) -> Self {
         Self {
-            chars: source.chars().collect(),
+            source,
             current: 0,
             line: 1,
             column: 1,
@@ -426,12 +426,14 @@ impl Scanner {
     }
 
     fn is_at_end(&self) -> bool {
-        self.current >= self.chars.len()
+        self.current >= self.source.len()
     }
 
     fn advance(&mut self) -> char {
-        let character = self.chars[self.current];
-        self.current += 1;
+        let character = self
+            .peek()
+            .expect("advance is called only before the end of the source");
+        self.current += character.len_utf8();
         if character == '\n' {
             self.line += 1;
             self.column = 1;
@@ -442,15 +444,15 @@ impl Scanner {
     }
 
     fn peek(&self) -> Option<char> {
-        self.chars.get(self.current).copied()
+        self.source.get(self.current..)?.chars().next()
     }
 
     fn peek_next(&self) -> Option<char> {
-        self.chars.get(self.current + 1).copied()
+        self.source.get(self.current..)?.chars().nth(1)
     }
 
     fn peek_third(&self) -> Option<char> {
-        self.chars.get(self.current + 2).copied()
+        self.source.get(self.current..)?.chars().nth(2)
     }
 
     fn matches(&mut self, expected: char) -> bool {
@@ -473,4 +475,17 @@ fn is_identifier_start(character: char) -> bool {
 
 fn is_identifier_continue(character: char) -> bool {
     character == '_' || character.is_ascii_alphanumeric()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TokenKind, scan};
+
+    #[test]
+    fn unicode_source_keeps_scalar_columns() {
+        let tokens = scan("\"ação\"").expect("the source should tokenize");
+
+        assert!(matches!(&tokens[0].kind, TokenKind::String(text) if text == "ação"));
+        assert_eq!(tokens.last().expect("EOF token should exist").column, 7);
+    }
 }
