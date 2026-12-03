@@ -19,7 +19,16 @@
   <img alt="CLI" src="https://img.shields.io/badge/CLI-6A4C93?style=for-the-badge">
 </p>
 
-Originally developed as part of the Potoo IDE project, this interpreter is an independent Rust software package intended to be distributed separately from the IDE. It can be embedded as a library in other Rust projects or run as a standalone command-line tool on Linux, macOS, and Windows.
+Run Portugol Studio 2.0 exercises with a portable interpreter for students and Rust tools.
+
+**Key features**
+
+- Use typed variables, functions, parameters, vectors, and matrices.
+- Write conditions, loops, selection, returns, and console input/output.
+- Access math, text, type-conversion, utility, and calendar libraries.
+- Use the documented file operations through host-provided RuntimeIo services.
+- Embed the interpreter as a Rust library or run its standalone CLI.
+
 
 The crate depends on `indexmap` and can be embedded in Rust applications.
 
