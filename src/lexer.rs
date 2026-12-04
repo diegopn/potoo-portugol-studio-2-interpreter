@@ -78,11 +78,14 @@ impl<'a> Scanner<'a> {
 
     fn scan(mut self) -> Result<Vec<Token>, Vec<Diagnostic>> {
         while !self.is_at_end() {
+            if matches!(self.peek(), Some(' ' | '\t' | '\r')) {
+                self.skip_horizontal_whitespace();
+                continue;
+            }
             self.token_line = self.line;
             self.token_column = self.column;
             let character = self.advance();
             match character {
-                ' ' | '\t' | '\r' => {}
                 '\n' => {}
                 '(' => self.push(TokenKind::LeftParen),
                 ')' => self.push(TokenKind::RightParen),
@@ -423,6 +426,16 @@ impl<'a> Scanner<'a> {
             line: self.token_line,
             column: self.token_column,
         });
+    }
+
+    fn skip_horizontal_whitespace(&mut self) {
+        let remaining = &self.source[self.current..];
+        let skipped = remaining
+            .bytes()
+            .take_while(|byte| matches!(byte, b' ' | b'\t' | b'\r'))
+            .count();
+        self.current += skipped;
+        self.column += skipped;
     }
 
     fn is_at_end(&self) -> bool {
