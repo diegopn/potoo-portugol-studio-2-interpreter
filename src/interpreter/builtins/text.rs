@@ -154,15 +154,19 @@ fn transform_case(
     expression: &Expression,
 ) -> Result<String, Diagnostic> {
     let mut transformed = String::with_capacity(source.len().min(max_string_bytes));
-    let characters: Vec<char> = source.chars().collect();
-    for (index, character) in characters.iter().copied().enumerate() {
+    let mut characters = source.chars().peekable();
+    let mut previous_character_is_cased = false;
+    while let Some(character) = characters.next() {
         if uppercase {
             for mapped in character.to_uppercase() {
                 push_bounded_char(&mut transformed, mapped, max_string_bytes, expression)?;
             }
         } else if character == 'Σ'
-            && has_cased_character_before(&characters, index)
-            && !has_cased_character_after(&characters, index)
+            && previous_character_is_cased
+            && !characters
+                .clone()
+                .find(|next| !is_case_ignorable(*next))
+                .is_some_and(is_cased_character)
         {
             push_bounded_char(&mut transformed, 'ς', max_string_bytes, expression)?;
         } else {
@@ -170,23 +174,15 @@ fn transform_case(
                 push_bounded_char(&mut transformed, mapped, max_string_bytes, expression)?;
             }
         }
+        if !is_case_ignorable(character) {
+            previous_character_is_cased = is_cased_character(character);
+        }
     }
     Ok(transformed)
 }
 
-fn has_cased_character_before(characters: &[char], index: usize) -> bool {
-    characters[..index]
-        .iter()
-        .rev()
-        .find(|character| !is_case_ignorable(**character))
-        .is_some_and(|character| character.is_lowercase() || character.is_uppercase())
-}
-
-fn has_cased_character_after(characters: &[char], index: usize) -> bool {
-    characters[index + 1..]
-        .iter()
-        .find(|character| !is_case_ignorable(**character))
-        .is_some_and(|character| character.is_lowercase() || character.is_uppercase())
+fn is_cased_character(character: char) -> bool {
+    character.is_lowercase() || character.is_uppercase()
 }
 
 // Unicode 17.0.0 Case_Ignorable ranges from https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt.
