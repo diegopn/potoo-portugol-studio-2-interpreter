@@ -17,11 +17,19 @@ use crate::{
     objects::{ObjectStore, PropertyValue},
 };
 
-include!("state.rs");
-include!("execution.rs");
-include!("values.rs");
-include!("builtins/math.rs");
-include!("builtins/text.rs");
-include!("builtins/types.rs");
-include!("numbers.rs");
-include!("locations.rs");
+mod builtins;
+mod execution;
+mod locations;
+mod numbers;
+mod state;
+mod values;
+
+use builtins::{call_math_builtin, call_text_builtin, call_types_builtin};
+use locations::*;
+use numbers::*;
+pub(crate) use state::Interpreter;
+use state::{
+    Binding, CustomHttpRequest, Flow, MAX_ARRAY_DIMENSIONS, MAX_CALL_DEPTH,
+    MAX_HTTP_RESPONSE_BYTES, PreparedArgument, PreparedTarget, Value,
+};
+use values::*;

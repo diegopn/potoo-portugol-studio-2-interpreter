@@ -1,4 +1,6 @@
-fn call_math_builtin(
+use super::*;
+
+pub(in crate::interpreter) fn call_math_builtin(
     name: &str,
     arguments: &[Value],
     expression: &Expression,

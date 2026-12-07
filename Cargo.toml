@@ -11,6 +11,9 @@ rust-version = "1.93"
 [dependencies]
 indexmap = "=2.14.2"
 
+[profile.release]
+strip = "symbols"
+
 [lib]
 name = "potoo_portugol_interpreter"
 path = "src/lib.rs"

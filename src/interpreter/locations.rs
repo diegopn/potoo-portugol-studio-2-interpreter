@@ -1,4 +1,6 @@
-trait HasLocation {
+use super::*;
+
+pub(super) trait HasLocation {
     fn line(&self) -> usize;
     fn column(&self) -> usize;
 }
@@ -30,7 +32,7 @@ impl<T: HasLocation> HasLocation for Box<T> {
     }
 }
 
-fn type_name(ty: Type) -> &'static str {
+pub(super) fn type_name(ty: Type) -> &'static str {
     match ty {
         Type::Integer => "inteiro",
         Type::Real => "real",
@@ -41,7 +43,7 @@ fn type_name(ty: Type) -> &'static str {
     }
 }
 
-fn value_type(value: &Value) -> Option<Type> {
+pub(super) fn value_type(value: &Value) -> Option<Type> {
     match value {
         Value::Integer(_) => Some(Type::Integer),
         Value::Real(_) => Some(Type::Real),
@@ -52,7 +54,10 @@ fn value_type(value: &Value) -> Option<Type> {
     }
 }
 
-fn string_array(value: &Value, expression: &Expression) -> Result<Vec<String>, Diagnostic> {
+pub(super) fn string_array(
+    value: &Value,
+    expression: &Expression,
+) -> Result<Vec<String>, Diagnostic> {
     let Value::Array(values) = value else {
         return Err(runtime_error(expression, "esperado um vetor de cadeia"));
     };
@@ -72,7 +77,7 @@ fn string_array(value: &Value, expression: &Expression) -> Result<Vec<String>, D
         .collect()
 }
 
-fn set_string_array(
+pub(super) fn set_string_array(
     target: &Value,
     entries: &[String],
     max_string_bytes: usize,
@@ -107,7 +112,7 @@ fn set_string_array(
     Ok(())
 }
 
-fn property_value_from_runtime(value: &Value) -> PropertyValue {
+pub(super) fn property_value_from_runtime(value: &Value) -> PropertyValue {
     match value {
         Value::Integer(value) => PropertyValue::Integer(*value),
         Value::Real(value) => PropertyValue::Real(*value),

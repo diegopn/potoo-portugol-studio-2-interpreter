@@ -1,4 +1,6 @@
-fn make_array(ty: Type, dimensions: &[usize]) -> Value {
+use super::*;
+
+pub(super) fn make_array(ty: Type, dimensions: &[usize]) -> Value {
     let length = dimensions.first().copied().unwrap_or_default();
     let values = (0..length)
         .map(|_| {
@@ -13,7 +15,7 @@ fn make_array(ty: Type, dimensions: &[usize]) -> Value {
     Value::Array(Rc::new(RefCell::new(values)))
 }
 
-fn evaluate_binary(
+pub(super) fn evaluate_binary(
     operator: BinaryOperator,
     left: Value,
     right: Value,
@@ -112,7 +114,7 @@ fn evaluate_binary(
     }
 }
 
-fn numeric_binary(
+pub(super) fn numeric_binary(
     left: Value,
     right: Value,
     expression: &Expression,
@@ -131,7 +133,7 @@ fn numeric_binary(
     }
 }
 
-fn values_equal(left: &Value, right: &Value) -> bool {
+pub(super) fn values_equal(left: &Value, right: &Value) -> bool {
     match (left, right) {
         (Value::Integer(left), Value::Integer(right)) => left == right,
         (Value::Real(left), Value::Real(right)) => left == right,
@@ -145,7 +147,7 @@ fn values_equal(left: &Value, right: &Value) -> bool {
     }
 }
 
-fn callable_name(expression: &Expression) -> Option<String> {
+pub(super) fn callable_name(expression: &Expression) -> Option<String> {
     match &expression.kind {
         ExpressionKind::Variable(name) => Some(name.clone()),
         ExpressionKind::Member { target, name } => {
@@ -158,14 +160,14 @@ fn callable_name(expression: &Expression) -> Option<String> {
     }
 }
 
-fn json_http_headers() -> Vec<(String, String)> {
+pub(super) fn json_http_headers() -> Vec<(String, String)> {
     vec![
         ("Accept".to_owned(), "application/json".to_owned()),
         ("Content-Type".to_owned(), "application/json".to_owned()),
     ]
 }
 
-fn web_service_response(
+pub(super) fn web_service_response(
     response: crate::HttpResponse,
     expression: &Expression,
 ) -> Result<String, Diagnostic> {

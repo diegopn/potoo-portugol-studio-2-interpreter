@@ -1,16 +1,18 @@
-const MAX_CALL_DEPTH: usize = 32;
-const MAX_ARRAY_DIMENSIONS: usize = 16;
-const MAX_HTTP_RESPONSE_BYTES: usize = 10 * 1024 * 1024;
+use super::*;
+
+pub(super) const MAX_CALL_DEPTH: usize = 32;
+pub(super) const MAX_ARRAY_DIMENSIONS: usize = 16;
+pub(super) const MAX_HTTP_RESPONSE_BYTES: usize = 10 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
-struct CustomHttpRequest {
-    url: String,
-    headers: Vec<(String, String)>,
-    body: Vec<u8>,
+pub(super) struct CustomHttpRequest {
+    pub(super) url: String,
+    pub(super) headers: Vec<(String, String)>,
+    pub(super) body: Vec<u8>,
 }
 
 #[derive(Clone, Debug)]
-enum Value {
+pub(super) enum Value {
     Integer(i64),
     Real(f64),
     Logical(bool),
@@ -21,7 +23,7 @@ enum Value {
 }
 
 impl Value {
-    fn default_for(ty: Type) -> Self {
+    pub(in crate::interpreter) fn default_for(ty: Type) -> Self {
         match ty {
             Type::Integer => Self::Integer(0),
             Type::Real => Self::Real(0.0),
@@ -32,7 +34,7 @@ impl Value {
         }
     }
 
-    fn type_name(&self) -> &'static str {
+    pub(in crate::interpreter) fn type_name(&self) -> &'static str {
         match self {
             Self::Integer(_) => "inteiro",
             Self::Real(_) => "real",
@@ -44,7 +46,10 @@ impl Value {
         }
     }
 
-    fn as_number(&self, expression: &Expression) -> Result<f64, Diagnostic> {
+    pub(in crate::interpreter) fn as_number(
+        &self,
+        expression: &Expression,
+    ) -> Result<f64, Diagnostic> {
         match self {
             Self::Integer(value) => Ok(*value as f64),
             Self::Real(value) => Ok(*value),
@@ -55,7 +60,10 @@ impl Value {
         }
     }
 
-    fn as_integer(&self, expression: &Expression) -> Result<i64, Diagnostic> {
+    pub(in crate::interpreter) fn as_integer(
+        &self,
+        expression: &Expression,
+    ) -> Result<i64, Diagnostic> {
         match self {
             Self::Integer(value) => Ok(*value),
             value => Err(runtime_error(
@@ -65,7 +73,10 @@ impl Value {
         }
     }
 
-    fn as_logical(&self, expression: &Expression) -> Result<bool, Diagnostic> {
+    pub(in crate::interpreter) fn as_logical(
+        &self,
+        expression: &Expression,
+    ) -> Result<bool, Diagnostic> {
         match self {
             Self::Logical(value) => Ok(*value),
             value => Err(runtime_error(
@@ -75,7 +86,7 @@ impl Value {
         }
     }
 
-    fn to_text(&self) -> String {
+    pub(in crate::interpreter) fn to_text(&self) -> String {
         match self {
             Self::Integer(value) => value.to_string(),
             Self::Real(value) => java_double_to_string(*value),
@@ -88,7 +99,7 @@ impl Value {
         }
     }
 
-    fn matches_type(&self, ty: Type) -> bool {
+    pub(in crate::interpreter) fn matches_type(&self, ty: Type) -> bool {
         matches!(
             (self, ty),
             (Self::Integer(_), Type::Integer)
@@ -100,7 +111,11 @@ impl Value {
         )
     }
 
-    fn coerce_to(self, ty: Type, expression: &Expression) -> Result<Self, Diagnostic> {
+    pub(in crate::interpreter) fn coerce_to(
+        self,
+        ty: Type,
+        expression: &Expression,
+    ) -> Result<Self, Diagnostic> {
         match (self, ty) {
             (Self::Integer(value), Type::Real) => Ok(Self::Real(value as f64)),
             (value, ty) if value.matches_type(ty) => Ok(value),
@@ -117,23 +132,23 @@ impl Value {
 }
 
 #[derive(Clone, Debug)]
-struct Binding {
-    ty: Type,
-    dimensions: usize,
-    is_constant: bool,
-    value: Rc<RefCell<Value>>,
+pub(super) struct Binding {
+    pub(super) ty: Type,
+    pub(super) dimensions: usize,
+    pub(super) is_constant: bool,
+    pub(super) value: Rc<RefCell<Value>>,
 }
 
 #[derive(Clone, Debug)]
-struct PreparedTarget {
-    value: Rc<RefCell<Value>>,
-    ty: Type,
-    dimensions: usize,
-    is_constant: bool,
+pub(super) struct PreparedTarget {
+    pub(super) value: Rc<RefCell<Value>>,
+    pub(super) ty: Type,
+    pub(super) dimensions: usize,
+    pub(super) is_constant: bool,
 }
 
 #[derive(Clone, Debug)]
-enum PreparedArgument {
+pub(super) enum PreparedArgument {
     Value {
         value: Value,
         ty: Type,
@@ -147,35 +162,35 @@ enum PreparedArgument {
 }
 
 #[derive(Clone, Debug)]
-enum Flow {
+pub(super) enum Flow {
     Normal,
     Return(Value),
     Break,
     Stop,
 }
 
-pub struct Interpreter<'a> {
-    libraries: Vec<Library>,
-    functions: HashMap<String, Vec<Function>>,
-    global_statements: Vec<Statement>,
-    scopes: Vec<HashMap<String, Binding>>,
-    function_scope_indices: Vec<usize>,
-    io: &'a mut dyn RuntimeIo,
-    steps: u64,
-    step_limit: u64,
-    output_bytes: usize,
-    output_limit: usize,
-    string_limit: usize,
-    wait_limit_millis: u64,
-    wait_millis_used: u64,
-    array_elements_allocated: usize,
-    array_element_limit: usize,
-    call_depth: usize,
-    util_start_time: SystemTime,
-    random_state: u64,
-    objects: ObjectStore,
-    internet_timeout_millis: u64,
-    custom_http_request: Option<CustomHttpRequest>,
-    step_next: bool,
-    stopped: bool,
+pub(crate) struct Interpreter<'a> {
+    pub(super) libraries: Vec<Library>,
+    pub(super) functions: HashMap<String, Vec<Rc<Function>>>,
+    pub(super) global_statements: Vec<Statement>,
+    pub(super) scopes: Vec<HashMap<String, Binding>>,
+    pub(super) function_scope_indices: Vec<usize>,
+    pub(super) io: &'a mut dyn RuntimeIo,
+    pub(super) steps: u64,
+    pub(super) step_limit: u64,
+    pub(super) output_bytes: usize,
+    pub(super) output_limit: usize,
+    pub(super) string_limit: usize,
+    pub(super) wait_limit_millis: u64,
+    pub(super) wait_millis_used: u64,
+    pub(super) array_elements_allocated: usize,
+    pub(super) array_element_limit: usize,
+    pub(super) call_depth: usize,
+    pub(super) util_start_time: SystemTime,
+    pub(super) random_state: u64,
+    pub(super) objects: ObjectStore,
+    pub(super) internet_timeout_millis: u64,
+    pub(super) custom_http_request: Option<CustomHttpRequest>,
+    pub(super) step_next: bool,
+    pub(super) stopped: bool,
 }

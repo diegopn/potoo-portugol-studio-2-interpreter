@@ -1,4 +1,6 @@
-fn integer_to_radix_string(value: i32, radix: u32) -> String {
+use super::*;
+
+pub(super) fn integer_to_radix_string(value: i32, radix: u32) -> String {
     match radix {
         2 => format!("{:032b}", value as u32),
         10 => value.to_string(),
@@ -7,7 +9,7 @@ fn integer_to_radix_string(value: i32, radix: u32) -> String {
     }
 }
 
-fn is_integer_text(text: &str, radix: u32) -> bool {
+pub(super) fn is_integer_text(text: &str, radix: u32) -> bool {
     let text = strip_final_line_terminator(text);
     let digits = match radix {
         2 => text
@@ -30,7 +32,7 @@ fn is_integer_text(text: &str, radix: u32) -> bool {
         }
 }
 
-fn is_real_text(text: &str) -> bool {
+pub(super) fn is_real_text(text: &str) -> bool {
     let text = strip_final_line_terminator(text);
     let unsigned = text.strip_prefix('-').unwrap_or(text);
     let Some((whole, fraction)) = unsigned.split_once('.') else {
@@ -42,7 +44,7 @@ fn is_real_text(text: &str) -> bool {
         && fraction.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-fn strip_final_line_terminator(text: &str) -> &str {
+pub(super) fn strip_final_line_terminator(text: &str) -> &str {
     if let Some(text) = text.strip_suffix("\r\n") {
         text
     } else {
@@ -60,7 +62,7 @@ fn strip_final_line_terminator(text: &str) -> &str {
     }
 }
 
-fn parse_radix_integer(text: &str, radix: u32) -> Result<i64, ()> {
+pub(super) fn parse_radix_integer(text: &str, radix: u32) -> Result<i64, ()> {
     let (negative, unsigned) = text.strip_prefix('-').map_or_else(
         || (false, text.strip_prefix('+').unwrap_or(text)),
         |unsigned| (true, unsigned),
@@ -96,7 +98,7 @@ fn parse_radix_integer(text: &str, radix: u32) -> Result<i64, ()> {
     Ok(i64::from(value as i32))
 }
 
-fn java_digit(character: char, radix: u32) -> Option<u32> {
+pub(super) fn java_digit(character: char, radix: u32) -> Option<u32> {
     if let Some(digit) = character.to_digit(radix) {
         return Some(digit);
     }
@@ -125,7 +127,11 @@ fn java_digit(character: char, radix: u32) -> Option<u32> {
     (fullwidth_letter < radix).then_some(fullwidth_letter)
 }
 
-fn parse_input(text: &str, ty: Type, expression: &Expression) -> Result<Value, Diagnostic> {
+pub(super) fn parse_input(
+    text: &str,
+    ty: Type,
+    expression: &Expression,
+) -> Result<Value, Diagnostic> {
     match ty {
         Type::Void => Err(runtime_error(
             expression,
@@ -173,7 +179,7 @@ fn parse_input(text: &str, ty: Type, expression: &Expression) -> Result<Value, D
     }
 }
 
-fn parse_java_double(source: &str) -> Option<f64> {
+pub(super) fn parse_java_double(source: &str) -> Option<f64> {
     let text = source.trim_matches(|character: char| character <= '\u{20}');
     let (negative, unsigned) = text
         .strip_prefix('-')
@@ -213,7 +219,7 @@ fn parse_java_double(source: &str) -> Option<f64> {
     Some(if negative { -value } else { value })
 }
 
-fn parse_java_hex_double(source: &str, negative: bool) -> Option<f64> {
+pub(super) fn parse_java_hex_double(source: &str, negative: bool) -> Option<f64> {
     let exponent_index = source.find(['p', 'P'])?;
     let (significand, exponent) = source.split_at(exponent_index);
     let exponent = parse_saturated_exponent(&exponent[1..])?;
@@ -319,7 +325,7 @@ fn parse_java_hex_double(source: &str, negative: bool) -> Option<f64> {
     Some(f64::from_bits(sign_bit | subnormal))
 }
 
-fn push_significand_bit(
+pub(super) fn push_significand_bit(
     bit: u32,
     significant_bits: &mut u64,
     significand: &mut u64,
@@ -334,11 +340,11 @@ fn push_significand_bit(
     *significant_bits = significant_bits.saturating_add(1);
 }
 
-fn significand_bits_is_odd(value: u64) -> bool {
+pub(super) fn significand_bits_is_odd(value: u64) -> bool {
     value & 1 != 0
 }
 
-fn parse_saturated_exponent(source: &str) -> Option<i32> {
+pub(super) fn parse_saturated_exponent(source: &str) -> Option<i32> {
     let (negative, digits) = source.strip_prefix('-').map_or(
         (false, source.strip_prefix('+').unwrap_or(source)),
         |digits| (true, digits),
@@ -353,7 +359,7 @@ fn parse_saturated_exponent(source: &str) -> Option<i32> {
     )
 }
 
-fn is_java_decimal_literal(text: &str) -> bool {
+pub(super) fn is_java_decimal_literal(text: &str) -> bool {
     let (significand, exponent) = text.find(['e', 'E']).map_or((text, None), |index| {
         (&text[..index], Some(&text[index + 1..]))
     });
@@ -380,7 +386,7 @@ fn is_java_decimal_literal(text: &str) -> bool {
     count > 0
 }
 
-fn java_double_to_string(value: f64) -> String {
+pub(super) fn java_double_to_string(value: f64) -> String {
     if value.is_nan() {
         return "NaN".to_owned();
     }
@@ -419,7 +425,7 @@ fn java_double_to_string(value: f64) -> String {
     text
 }
 
-fn java_double_to_int(value: f64) -> i32 {
+pub(super) fn java_double_to_int(value: f64) -> i32 {
     if value.is_nan() {
         0
     } else if value >= i32::MAX as f64 {
@@ -431,7 +437,7 @@ fn java_double_to_int(value: f64) -> i32 {
     }
 }
 
-fn java_double_to_long(value: f64) -> i64 {
+pub(super) fn java_double_to_long(value: f64) -> i64 {
     if value.is_nan() {
         0
     } else if value >= i64::MAX as f64 {
@@ -443,7 +449,10 @@ fn java_double_to_long(value: f64) -> i64 {
     }
 }
 
-fn decode_http_text(headers: &[(String, String)], body: &[u8]) -> Result<String, String> {
+pub(super) fn decode_http_text(
+    headers: &[(String, String)],
+    body: &[u8],
+) -> Result<String, String> {
     let charset = headers
         .iter()
         .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
@@ -523,7 +532,7 @@ fn decode_http_text(headers: &[(String, String)], body: &[u8]) -> Result<String,
     }
 }
 
-fn runtime_error<T: HasLocation>(located: &T, message: impl Into<String>) -> Diagnostic {
+pub(super) fn runtime_error<T: HasLocation>(located: &T, message: impl Into<String>) -> Diagnostic {
     Diagnostic::new(
         DiagnosticKind::Runtime,
         message,

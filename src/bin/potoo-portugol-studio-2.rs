@@ -1,20 +1,34 @@
 use std::{
     fs,
-    io::{self, BufRead, Write},
+    io::{self, BufRead, BufWriter, Write},
     process::ExitCode,
 };
 
 use potoo_portugol_interpreter::RuntimeIo;
 
-struct ConsoleIo;
+struct ConsoleIo {
+    output: BufWriter<io::Stdout>,
+}
+
+impl ConsoleIo {
+    fn new() -> Self {
+        Self {
+            output: BufWriter::new(io::stdout()),
+        }
+    }
+
+    fn flush(&mut self) {
+        let _ = self.output.flush();
+    }
+}
 
 impl RuntimeIo for ConsoleIo {
     fn write(&mut self, text: &str) {
-        let _ = io::stdout().write_all(text.as_bytes());
-        let _ = io::stdout().flush();
+        let _ = self.output.write_all(text.as_bytes());
     }
 
     fn read_line(&mut self) -> Result<String, String> {
+        self.flush();
         read_console_line()
     }
 }
@@ -61,7 +75,11 @@ fn main() -> ExitCode {
         }
     };
 
-    match potoo_portugol_interpreter::execute(&source, &mut ConsoleIo) {
+    let mut io = ConsoleIo::new();
+    let result = potoo_portugol_interpreter::execute(&source, &mut io);
+    io.flush();
+
+    match result {
         Ok(_) => ExitCode::SUCCESS,
         Err(diagnostics) => {
             for diagnostic in diagnostics {
