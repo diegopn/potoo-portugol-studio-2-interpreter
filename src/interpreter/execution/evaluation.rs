@@ -15,6 +15,32 @@ impl<'a> Interpreter<'a> {
         expression: &Expression,
     ) -> Result<Value, Diagnostic> {
         match &expression.kind {
+            ExpressionKind::Integer(_)
+            | ExpressionKind::Real(_)
+            | ExpressionKind::Logical(_)
+            | ExpressionKind::Character(_)
+            | ExpressionKind::String(_)
+            | ExpressionKind::ArrayLiteral(_)
+            | ExpressionKind::Variable(_) => self.evaluate_literal_or_variable(expression),
+            ExpressionKind::Unary { .. } | ExpressionKind::Binary { .. } => {
+                self.evaluate_operator(expression)
+            }
+            ExpressionKind::Assign { .. } => self.evaluate_assignment(expression),
+            ExpressionKind::Call { .. } => self.evaluate_call(expression),
+            ExpressionKind::Index { .. } | ExpressionKind::Member { .. } => {
+                self.evaluate_structure(expression)
+            }
+            ExpressionKind::Postfix { .. } | ExpressionKind::Prefix { .. } => {
+                self.evaluate_increment(expression)
+            }
+        }
+    }
+
+    fn evaluate_literal_or_variable(
+        &mut self,
+        expression: &Expression,
+    ) -> Result<Value, Diagnostic> {
+        match &expression.kind {
             ExpressionKind::Integer(value) => Ok(Value::Integer(i64::from(*value as i32))),
             ExpressionKind::Real(value) => Ok(Value::Real(*value)),
             ExpressionKind::Logical(value) => Ok(Value::Logical(*value)),
@@ -30,6 +56,12 @@ impl<'a> Interpreter<'a> {
                 .ok_or_else(|| {
                     runtime_error(expression, format!("variável '{name}' não declarada"))
                 }),
+            _ => unreachable!("expression kind is routed to the matching evaluator"),
+        }
+    }
+
+    fn evaluate_operator(&mut self, expression: &Expression) -> Result<Value, Diagnostic> {
+        match &expression.kind {
             ExpressionKind::Unary { operator, operand } => {
                 let value = self.evaluate(operand)?;
                 match operator {
@@ -74,6 +106,12 @@ impl<'a> Interpreter<'a> {
                 let right_value = self.evaluate(right)?;
                 evaluate_binary(*operator, left_value, right_value, expression)
             }
+            _ => unreachable!("expression kind is routed to the matching evaluator"),
+        }
+    }
+
+    fn evaluate_assignment(&mut self, expression: &Expression) -> Result<Value, Diagnostic> {
+        match &expression.kind {
             ExpressionKind::Assign {
                 target,
                 operator,
@@ -106,6 +144,12 @@ impl<'a> Interpreter<'a> {
                 self.store_target(&target, result.clone(), expression)?;
                 Ok(result)
             }
+            _ => unreachable!("expression kind is routed to the matching evaluator"),
+        }
+    }
+
+    fn evaluate_call(&mut self, expression: &Expression) -> Result<Value, Diagnostic> {
+        match &expression.kind {
             ExpressionKind::Call { callee, arguments } => {
                 let name = callable_name(callee).ok_or_else(|| {
                     runtime_error(expression, "a expressão chamada não é uma função")
@@ -276,6 +320,12 @@ impl<'a> Interpreter<'a> {
                 }
                 self.call_function(&name, arguments, expression.line, expression.column)
             }
+            _ => unreachable!("expression kind is routed to the matching evaluator"),
+        }
+    }
+
+    fn evaluate_structure(&mut self, expression: &Expression) -> Result<Value, Diagnostic> {
+        match &expression.kind {
             ExpressionKind::Index { target, index } => {
                 let array = self.evaluate(target)?;
                 let index = self.evaluate(index)?.as_integer(expression)?;
@@ -398,6 +448,12 @@ impl<'a> Interpreter<'a> {
                     ))
                 }
             }
+            _ => unreachable!("expression kind is routed to the matching evaluator"),
+        }
+    }
+
+    fn evaluate_increment(&mut self, expression: &Expression) -> Result<Value, Diagnostic> {
+        match &expression.kind {
             ExpressionKind::Postfix { target, operator }
             | ExpressionKind::Prefix { target, operator } => {
                 let is_prefix = matches!(&expression.kind, ExpressionKind::Prefix { .. });
@@ -425,6 +481,7 @@ impl<'a> Interpreter<'a> {
                 self.store_target(&target, new.clone(), expression)?;
                 if is_prefix { Ok(new) } else { Ok(old) }
             }
+            _ => unreachable!("expression kind is routed to the matching evaluator"),
         }
     }
 }
