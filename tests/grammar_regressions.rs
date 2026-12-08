@@ -39,6 +39,26 @@ fn function_bodies_and_control_conditions_follow_the_grammar() {
 }
 
 #[test]
+fn nested_control_flow_keeps_the_statement_depth_limit() {
+    let mut source = String::from("programa { funcao inicio() {");
+    for _ in 0..129 {
+        source.push_str("se (verdadeiro) {");
+    }
+    source.push_str("escreva(1)");
+    for _ in 0..129 {
+        source.push('}');
+    }
+    source.push_str("} } ");
+
+    let diagnostics = parse(&source).expect_err("overly nested control flow should be rejected");
+    assert!(
+        diagnostics[0]
+            .message
+            .contains("limite de blocos aninhados")
+    );
+}
+
+#[test]
 fn declarations_and_includes_are_restricted_to_program_sections() {
     rejects("programa { funcao inicio() {} inclua biblioteca Texto }");
     rejects("programa { escreva(1) funcao inicio() {} }");

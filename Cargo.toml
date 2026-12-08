@@ -1,6 +1,6 @@
 [package]
 name = "potoo-portugol-interpreter"
-version = "0.2.0"
+version = "0.3.0"
 description = "A reusable Portugol Studio 2.0 interpreter written in Rust"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/diegopn/potoo-portugol-studio-2-interpreter"
@@ -10,6 +10,9 @@ rust-version = "1.93"
 
 [dependencies]
 indexmap = "=2.14.2"
+
+[profile.release]
+strip = "symbols"
 
 [lib]
 name = "potoo_portugol_interpreter"

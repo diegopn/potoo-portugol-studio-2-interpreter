@@ -1,10 +1,12 @@
 use potoo_portugol_interpreter::{DiagnosticKind, RuntimeIo, execute, parse};
 
 #[derive(Default)]
-struct Output;
+struct Output(String);
 
 impl RuntimeIo for Output {
-    fn write(&mut self, _text: &str) {}
+    fn write(&mut self, text: &str) {
+        self.0.push_str(text);
+    }
 
     fn read_line(&mut self) -> Result<String, String> {
         Err("unexpected input".to_owned())
@@ -12,9 +14,26 @@ impl RuntimeIo for Output {
 }
 
 fn rejects_semantically(source: &str) {
-    let mut io = Output;
+    let mut io = Output::default();
     let diagnostics = execute(source, &mut io).expect_err("program must fail semantic analysis");
     assert_eq!(diagnostics[0].kind, DiagnosticKind::Type, "{diagnostics:?}");
+}
+
+#[test]
+fn resolves_library_aliases_and_local_declarations_before_execution() {
+    let source = r#"programa {
+inclua biblioteca Texto --> t
+funcao inicio() {
+  cadeia original = "texto"
+  cadeia convertido = t.caixa_alta(original)
+  escreva(convertido)
+}
+}"#;
+    let mut io = Output::default();
+
+    execute(source, &mut io).expect("the local declaration and library alias should resolve");
+
+    assert_eq!(io.0, "TEXTO");
 }
 
 #[test]
