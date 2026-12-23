@@ -5,6 +5,28 @@ use potoo_portugol_interpreter::{
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
+#[test]
+fn graphics_opacity_preserves_numeric_values_for_the_host() {
+    let source = r#"programa {
+      inclua biblioteca Graficos --> g
+      funcao inicio() {
+        g.definir_opacidade(0.0)
+        g.definir_opacidade(128.0)
+        g.definir_opacidade(255.0)
+        g.definir_opacidade(-1.0)
+        g.definir_opacidade(0.5)
+        g.definir_opacidade(256.0)
+      }
+    }"#;
+    let mut io = TestIo::default();
+    execute(source, &mut io).unwrap();
+    let expected = [0.0, 128.0, 255.0, -1.0, 0.5, 256.0]
+        .into_iter()
+        .map(|value| ("definir_opacidade".to_owned(), vec![HostValue::Real(value)]))
+        .collect::<Vec<_>>();
+    assert_eq!(io.graphics_calls, expected);
+}
+
 #[derive(Default)]
 struct TestIo {
     input: Vec<String>,

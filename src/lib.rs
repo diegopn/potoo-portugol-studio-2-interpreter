@@ -136,7 +136,8 @@ pub trait RuntimeIo {
     /// Clears the host output area when the program calls `limpa()`.
     fn clear_output(&mut self) {}
 
-    /// Allows a host to interrupt a CPU-bound loop while the program is running.
+    /// Checked before statements and on loop iterations, including without I/O.
+    /// A requested stop ends execution successfully.
     fn should_stop(&mut self) -> bool {
         false
     }
@@ -299,7 +300,8 @@ pub trait RuntimeIo {
         false
     }
 
-    /// Lets a host continue, step, or stop at an executed statement boundary.
+    /// Called before a statement executes, with the variables visible at that point.
+    /// Blocks are also statement boundaries. A stop ends execution successfully.
     fn on_statement(&mut self, _point: &ExecutionPoint) -> Result<ControlAction, String> {
         Ok(ControlAction::Continue)
     }

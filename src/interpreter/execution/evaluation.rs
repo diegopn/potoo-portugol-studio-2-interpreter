@@ -6,6 +6,11 @@ impl<'a> Interpreter<'a> {
         expression: &Expression,
     ) -> Result<Value, Diagnostic> {
         let value = self.evaluate_inner(expression)?;
+        // A stopped function has no value. Unwind before its caller can use it
+        // in an operator, assignment, or host call.
+        if self.stopped {
+            return Err(runtime_error(expression, "execução interrompida"));
+        }
         self.validate_string_size(&value, expression)?;
         Ok(value)
     }

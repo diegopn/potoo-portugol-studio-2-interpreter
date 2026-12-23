@@ -42,9 +42,12 @@ impl<'a> Interpreter<'a> {
     }
 
     pub fn execute(mut self) -> Result<(), Vec<Diagnostic>> {
-        self.run()
-            .map(|_| ())
-            .map_err(|diagnostic| vec![diagnostic])
+        let result = self.run();
+        // Cancellation is a successful early exit, including inside expressions.
+        if self.stopped {
+            return Ok(());
+        }
+        result.map(|_| ()).map_err(|diagnostic| vec![diagnostic])
     }
 
     pub(in crate::interpreter) fn run(&mut self) -> Result<Value, Diagnostic> {

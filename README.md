@@ -217,6 +217,10 @@ fn main() -> Result<(), Vec<potoo_portugol_interpreter::Diagnostic>> {
 
 Call `parse` instead of `execute` when a host needs to inspect the public syntax tree without running the program.
 
+Hosts can implement `RuntimeIo::should_stop` to interrupt execution, including CPU-bound loops. For stepping, return `true` from `is_debugging` and handle `on_statement`: its location and variable snapshot describe the statement about to execute, including blocks. Return `Step` to receive the next boundary, `Continue` to clear the pending step, or `Stop` to end successfully. Hosts that keep `is_debugging` enabled continue receiving callbacks after `Continue`.
+
+Graphics calls pass their numeric arguments to `portugol_graphics` as `HostValue` values. The host validates and applies `definir_opacidade`; the IDE accepts integral values from 0 through 255.
+
 `RuntimeIo::clear_output` can be implemented by hosts that want to handle `limpa()`; its default implementation does nothing. `execute_with_options` accepts limits for executed statements, output bytes, string values, total allocated array elements, and time spent waiting. The defaults are 1,000,000 steps, 1 MiB of output, 1 MiB per string, 100,000 array elements, and 30 seconds of waiting per run. Recursive calls are capped at 32 levels to protect the host stack, and the parser rejects statement or expression nesting beyond 128 levels.
 
 ## License
