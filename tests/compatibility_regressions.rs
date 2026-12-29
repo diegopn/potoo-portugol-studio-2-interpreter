@@ -143,15 +143,15 @@ fn indexed_assignment_and_increment_evaluate_the_index_once_before_the_value() {
 }
 
 #[test]
-fn keyboard_character_conversion_rejects_a_lone_surrogate_instead_of_returning_nul() {
-    let source = r#"programa {
+fn keyboard_character_conversion_preserves_a_lone_surrogate() {
+    assert_eq!(
+        run(r#"programa {
   inclua biblioteca Teclado
-  funcao inicio() { escreva(Teclado.caracter_tecla(55296)) }
-}"#;
-    let mut io = Output::default();
-    let errors = potoo_portugol_interpreter::execute(source, &mut io)
-        .expect_err("a surrogate has no Rust char representation");
-    assert!(errors[0].message.contains("surrogate UTF-16"));
+  inclua biblioteca Tipos
+  funcao inicio() { escreva(Tipos.caracter_para_cadeia(Teclado.caracter_tecla(55296))) }
+}"#),
+        "�"
+    );
 }
 
 #[test]
@@ -279,17 +279,115 @@ fn replacing_an_empty_target_inserts_between_utf16_units() {
 }
 
 #[test]
-fn empty_target_replacement_rejects_unrepresentable_surrogate_splitting() {
-    let mut io = Output::default();
-    let error = execute(
-        r#"programa {
+fn empty_target_replacement_splits_surrogate_pairs() {
+    assert_eq!(
+        run(r#"programa {
   inclua biblioteca Texto --> t
   funcao inicio() { escreva(t.substituir("😀", "", "-")) }
-}"#,
-        &mut io,
-    )
-    .expect_err("UTF-16 insertion between surrogate units cannot be represented as Rust text");
+}"#),
+        "-�-�-"
+    );
+}
 
-    assert!(error[0].message.contains("surrogate UTF-16"));
-    assert!(io.0.is_empty());
+#[test]
+fn for_increment_does_not_initialize_before_the_first_iteration() {
+    let source = r#"programa {
+      funcao inicio() {
+        inteiro x
+        para (inteiro i = 0; i < 0; x = 1) { i++ }
+        escreva(x)
+      }
+    }"#;
+    let mut io = Output::default();
+    assert!(execute(source, &mut io).is_err());
+}
+
+#[test]
+fn math_preserves_nonfinite_comparisons_and_rounding_boundaries() {
+    assert_eq!(
+        run(r#"programa { inclua biblioteca Matematica
+funcao inicio(){
+  real n=Matematica.logaritmo(-1.0,2.0)
+  escreva(n<0.0, n<=0.0, n>0.0, n>=0.0, "|", Matematica.arredondar(0.49999999999999994,0))
+} }"#),
+        "falsofalsofalsofalso|0.0"
+    );
+}
+
+#[test]
+fn object_nonfinite_reals_remain_real_until_serialized_and_reparsed() {
+    for (expression, is_expected, text) in [
+        ("Matematica.potencia(-1.0,0.5)", "lido!=lido", "NaN"),
+        ("-Matematica.logaritmo(0.0,2.0)", "lido>1.0", "Infinity"),
+        ("Matematica.logaritmo(0.0,2.0)", "lido< -1.0", "-Infinity"),
+    ] {
+        let source = format!(
+            r#"programa {{ inclua biblioteca Objetos
+inclua biblioteca Matematica
+funcao inicio(){{
+  inteiro o=Objetos.criar_objeto()
+  Objetos.atribuir_propriedade(o,"n",{expression})
+  real lido=Objetos.obter_propriedade_tipo_real(o,"n")
+  cadeia json=Objetos.obter_json(o)
+  inteiro copia=Objetos.criar_objeto_via_json(json)
+  escreva({is_expected},"|",Objetos.tipo_propriedade(o,"n"),"|",json,"|",
+          Objetos.tipo_propriedade(copia,"n"),"|",Objetos.obter_propriedade_tipo_cadeia(copia,"n"))
+}} }}"#
+        );
+        assert_eq!(
+            run(&source),
+            format!("verdadeiro|4|{{\n  \"n\" : \"{text}\"\n}}|2|{text}")
+        );
+    }
+}
+
+#[test]
+fn object_json_overflow_is_real_but_bare_nonfinite_tokens_are_invalid() {
+    assert_eq!(
+        run(r#"programa { inclua biblioteca Objetos
+funcao inicio(){
+  inteiro o=Objetos.criar_objeto_via_json("{\"mais\":1e400,\"menos\":-1e400,\"valores\":[1e400,-1e400]}")
+  real mais=Objetos.obter_propriedade_tipo_real(o,"mais")
+  real menos=Objetos.obter_propriedade_tipo_real_em_vetor(o,"valores",1)
+  escreva(mais>1.0,"|",menos< -1.0,"|",Objetos.obter_json(o))
+} }"#),
+        "verdadeiro|verdadeiro|{\n  \"mais\" : \"Infinity\",\n  \"menos\" : \"-Infinity\",\n  \"valores\" : [ \"Infinity\", \"-Infinity\" ]\n}"
+    );
+    for token in ["NaN", "Infinity", "-Infinity"] {
+        let source = format!(
+            r#"programa {{ inclua biblioteca Objetos
+funcao inicio(){{
+  inteiro o=Objetos.criar_objeto_via_json("{{\"n\":{token}}}")
+  escreva(Objetos.contem_propriedade(o,"n"))
+}} }}"#
+        );
+        assert_eq!(run(&source), "falso");
+    }
+}
+
+#[test]
+fn object_nonfinite_json_strings_are_not_read_as_reals() {
+    let mut io = Output::default();
+    let source = r#"programa { inclua biblioteca Objetos
+funcao inicio(){
+  inteiro o=Objetos.criar_objeto_via_json("{\"n\":\"NaN\"}")
+  escreva(Objetos.obter_propriedade_tipo_real(o,"n"))
+} }"#;
+    assert!(execute(source, &mut io).is_err());
+}
+
+#[test]
+fn text_search_skips_partial_surrogates_and_handles_repeated_prefixes() {
+    assert_eq!(
+        run(r#"programa {
+      inclua biblioteca Texto --> t
+      funcao inicio() {
+        escreva(t.posicao_texto("😀", "😀😀", 1), "|",
+                t.posicao_texto("", "😀", 1), "|",
+                t.posicao_texto("aaaab", "aaaaaaaaaab", 0), "|",
+                t.posicao_texto("a", "😀", 0))
+      }
+    }"#),
+        "2|1|6|-1"
+    );
 }

@@ -160,3 +160,22 @@ fn keyboard_exposes_active_reference_constants_only() {
         assert!(fails(&source), "{name} must stay unavailable");
     }
 }
+
+#[test]
+fn object_parser_reports_resource_limits_for_json_and_xml() {
+    use potoo_portugol_interpreter::{ExecutionOptions, execute_with_options};
+    let options = ExecutionOptions {
+        max_array_elements: 2,
+        ..ExecutionOptions::default()
+    };
+    for expression in [
+        r#"Objetos.criar_objeto_via_json("{\"a\":1,\"b\":2}")"#,
+        r#"Objetos.criar_objeto_via_xml("<a><b/><c/></a>")"#,
+    ] {
+        let source =
+            format!("programa {{ inclua biblioteca Objetos funcao inicio(){{ {expression} }} }}");
+        let mut io = Output::default();
+        let errors = execute_with_options(&source, &mut io, options).unwrap_err();
+        assert!(errors[0].message.contains("limite"), "{errors:?}");
+    }
+}

@@ -31,7 +31,7 @@ impl<'a> Interpreter<'a> {
             .collect::<Result<Vec<_>, _>>()?;
         let result = self
             .io
-            .portugol_audio(&function_name, &host_arguments)
+            .portugol_audio_utf16(&function_name, &host_arguments)
             .map_err(|message| runtime_error(expression, message))?;
         let value = match (returns_integer, result) {
             (true, HostValue::Integer(value)) => Value::Integer(value as i32 as i64),

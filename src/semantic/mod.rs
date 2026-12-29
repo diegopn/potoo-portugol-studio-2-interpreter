@@ -46,6 +46,42 @@ pub(super) struct VariableInfo {
     pub(super) initialized: bool,
 }
 
+type Scopes = Vec<HashMap<String, VariableInfo>>;
+
+#[derive(Default)]
+struct Flow {
+    normal: bool,
+    breaks: Vec<Scopes>,
+}
+
+impl Flow {
+    fn normal() -> Self {
+        Self {
+            normal: true,
+            breaks: Vec::new(),
+        }
+    }
+    fn stopped() -> Self {
+        Self::default()
+    }
+}
+
+fn merge_scopes(base: &Scopes, paths: &[Scopes]) -> Scopes {
+    let mut merged = base.clone();
+    if !paths.is_empty() {
+        for (index, scope) in merged.iter_mut().enumerate() {
+            for (name, variable) in scope {
+                variable.initialized = paths.iter().all(|path| {
+                    path.get(index)
+                        .and_then(|scope| scope.get(name))
+                        .is_some_and(|variable| variable.initialized)
+                });
+            }
+        }
+    }
+    merged
+}
+
 pub(super) struct Analyzer<'a> {
     pub(super) program: &'a Program,
     pub(super) functions: HashMap<&'a str, Vec<&'a Function>>,
@@ -137,6 +173,18 @@ impl<'a> Analyzer<'a> {
                 "função 'inicio' não encontrada",
                 1,
                 1,
+            )]);
+        }
+        if !self.functions["inicio"]
+            .iter()
+            .any(|function| function.parameters.is_empty())
+        {
+            let function = self.functions["inicio"][0];
+            return Err(vec![self.error_at(
+                DiagnosticKind::Type,
+                "a execução exige uma função 'inicio' sem parâmetros",
+                function.line,
+                function.column,
             )]);
         }
         self.check_function_signatures()?;
@@ -237,7 +285,9 @@ impl<'a> Analyzer<'a> {
         self.scopes.pop();
         self.return_type = old_return_type;
         self.in_function = old_in_function;
-        if function.return_type.is_some() && !always_returns {
+        if function.return_type.is_some()
+            && (always_returns.normal || !always_returns.breaks.is_empty())
+        {
             return Err(vec![self.error_at(
                 DiagnosticKind::Type,
                 format!(

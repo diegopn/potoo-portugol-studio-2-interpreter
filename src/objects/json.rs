@@ -6,11 +6,11 @@ use std::{
 
 use indexmap::IndexMap;
 
-use super::PropertyValue;
+use super::{ObjectParseError, PropertyValue};
 
 pub(super) struct JsonObjectMetadata {
-    pub(super) object: Weak<RefCell<IndexMap<String, PropertyValue>>>,
-    pub(super) properties: HashMap<String, JsonValueMetadata>,
+    pub(super) object: Weak<RefCell<IndexMap<Vec<u16>, PropertyValue>>>,
+    pub(super) properties: HashMap<Vec<u16>, JsonValueMetadata>,
 }
 
 #[derive(Clone)]
@@ -26,7 +26,7 @@ struct ParsedJsonValue {
     metadata: JsonValueMetadata,
 }
 
-pub(super) fn object_key(object: &Rc<RefCell<IndexMap<String, PropertyValue>>>) -> usize {
+pub(super) fn object_key(object: &Rc<RefCell<IndexMap<Vec<u16>, PropertyValue>>>) -> usize {
     Rc::as_ptr(object) as usize
 }
 
@@ -35,11 +35,11 @@ pub(super) fn parse_json_object(
     maximum_values: usize,
 ) -> Result<
     Option<(
-        IndexMap<String, PropertyValue>,
-        HashMap<String, JsonValueMetadata>,
+        IndexMap<Vec<u16>, PropertyValue>,
+        HashMap<Vec<u16>, JsonValueMetadata>,
         HashMap<usize, JsonObjectMetadata>,
     )>,
-    (),
+    ObjectParseError,
 > {
     let mut parser = JsonParser {
         source: json,
@@ -48,7 +48,13 @@ pub(super) fn parse_json_object(
         maximum_values,
         object_metadata: HashMap::new(),
     };
-    let value = parser.parse_value(0)?;
+    let value = parser.parse_value(0).map_err(|_| {
+        if parser.values_seen > parser.maximum_values {
+            ObjectParseError::Limit
+        } else {
+            ObjectParseError::Invalid
+        }
+    })?;
     match value {
         ParsedJsonValue {
             value: PropertyValue::Object(object),
@@ -69,7 +75,7 @@ pub(super) fn parse_json_object(
             value: PropertyValue::Null,
             ..
         } => Ok(None),
-        _ => Err(()),
+        _ => Err(ObjectParseError::Invalid),
     }
 }
 
@@ -97,8 +103,11 @@ impl JsonParser<'_> {
                 metadata: JsonValueMetadata::Plain,
             }),
             b'[' => self.parse_array(depth + 1),
-            b'"' => self.parse_string().map(|value| ParsedJsonValue {
-                value: PropertyValue::String(value),
+            b'"' => self.parse_string().map(|units| ParsedJsonValue {
+                value: match String::from_utf16(&units) {
+                    Ok(value) => PropertyValue::String(value),
+                    Err(_) => PropertyValue::Utf16String(units),
+                },
                 metadata: JsonValueMetadata::Plain,
             }),
             b't' => {
@@ -130,7 +139,7 @@ impl JsonParser<'_> {
     fn parse_object(
         &mut self,
         depth: usize,
-    ) -> Result<Rc<RefCell<IndexMap<String, PropertyValue>>>, ()> {
+    ) -> Result<Rc<RefCell<IndexMap<Vec<u16>, PropertyValue>>>, ()> {
         self.position += 1;
         self.skip_whitespace();
         let mut object = IndexMap::new();
@@ -160,9 +169,9 @@ impl JsonParser<'_> {
 
     fn finish_object(
         &mut self,
-        properties: IndexMap<String, PropertyValue>,
-        metadata: HashMap<String, JsonValueMetadata>,
-    ) -> Rc<RefCell<IndexMap<String, PropertyValue>>> {
+        properties: IndexMap<Vec<u16>, PropertyValue>,
+        metadata: HashMap<Vec<u16>, JsonValueMetadata>,
+    ) -> Rc<RefCell<IndexMap<Vec<u16>, PropertyValue>>> {
         let object = Rc::new(RefCell::new(properties));
         if !metadata.is_empty() {
             self.object_metadata.insert(
@@ -212,9 +221,9 @@ impl JsonParser<'_> {
         }
     }
 
-    fn parse_string(&mut self) -> Result<String, ()> {
+    fn parse_string(&mut self) -> Result<Vec<u16>, ()> {
         self.consume(b'"')?;
-        let mut result = String::new();
+        let mut result = Vec::new();
         loop {
             let byte = *self.source.as_bytes().get(self.position).ok_or(())?;
             match byte {
@@ -226,45 +235,23 @@ impl JsonParser<'_> {
                     self.position += 1;
                     let escaped = *self.source.as_bytes().get(self.position).ok_or(())?;
                     self.position += 1;
-                    match escaped {
-                        b'"' => result.push('"'),
-                        b'\\' => result.push('\\'),
-                        b'/' => result.push('/'),
-                        b'b' => result.push('\u{0008}'),
-                        b'f' => result.push('\u{000c}'),
-                        b'n' => result.push('\n'),
-                        b'r' => result.push('\r'),
-                        b't' => result.push('\t'),
-                        b'u' => {
-                            let first = self.parse_hex_quad()?;
-                            let scalar = if (0xD800..=0xDBFF).contains(&first) {
-                                if self.source.as_bytes().get(self.position..self.position + 2)
-                                    != Some(b"\\u")
-                                {
-                                    return Err(());
-                                }
-                                self.position += 2;
-                                let second = self.parse_hex_quad()?;
-                                if !(0xDC00..=0xDFFF).contains(&second) {
-                                    return Err(());
-                                }
-                                0x10000
-                                    + ((u32::from(first) - 0xD800) << 10)
-                                    + (u32::from(second) - 0xDC00)
-                            } else if (0xDC00..=0xDFFF).contains(&first) {
-                                return Err(());
-                            } else {
-                                u32::from(first)
-                            };
-                            result.push(char::from_u32(scalar).ok_or(())?);
-                        }
+                    result.push(match escaped {
+                        b'"' => b'"' as u16,
+                        b'\\' => b'\\' as u16,
+                        b'/' => b'/' as u16,
+                        b'b' => 8,
+                        b'f' => 12,
+                        b'n' => 10,
+                        b'r' => 13,
+                        b't' => 9,
+                        b'u' => self.parse_hex_quad()?,
                         _ => return Err(()),
-                    }
+                    });
                 }
                 0x00..=0x1F => return Err(()),
                 _ => {
                     let character = self.source[self.position..].chars().next().ok_or(())?;
-                    result.push(character);
+                    result.extend(character.encode_utf16(&mut [0; 2]).iter().copied());
                     self.position += character.len_utf8();
                 }
             }
@@ -304,12 +291,8 @@ impl JsonParser<'_> {
         let text = self.source.get(start..self.position).ok_or(())?;
         if real {
             let value = text.parse::<f64>().map_err(|_| ())?;
-            let value = value
-                .is_finite()
-                .then_some(PropertyValue::Real(value))
-                .ok_or(())?;
             Ok(ParsedJsonValue {
-                value,
+                value: PropertyValue::Real(value),
                 metadata: JsonValueMetadata::Plain,
             })
         } else {
@@ -386,19 +369,64 @@ impl JsonParser<'_> {
     }
 }
 
+pub(super) struct JsonOutput {
+    text: String,
+    limit: usize,
+    exceeded: bool,
+}
+
+impl JsonOutput {
+    pub(super) fn new(limit: usize) -> Self {
+        Self {
+            text: String::new(),
+            limit,
+            exceeded: false,
+        }
+    }
+
+    pub(super) fn finish(self) -> Option<String> {
+        (!self.exceeded).then_some(self.text)
+    }
+
+    fn push_str(&mut self, text: &str) {
+        if self.exceeded || text.len() > self.limit.saturating_sub(self.text.len()) {
+            self.exceeded = true;
+        } else {
+            self.text.push_str(text);
+        }
+    }
+
+    fn push(&mut self, character: char) {
+        self.push_str(character.encode_utf8(&mut [0; 4]));
+    }
+}
+
 pub(super) fn write_json(
     value: &PropertyValue,
     depth: usize,
-    output: &mut String,
+    output: &mut JsonOutput,
     json_metadata: &HashMap<usize, JsonObjectMetadata>,
     value_metadata: Option<&JsonValueMetadata>,
 ) {
+    if output.exceeded {
+        return;
+    }
     if let Some(JsonValueMetadata::BigInteger(value)) = value_metadata {
         output.push_str(value);
         return;
     }
     match value {
         PropertyValue::Integer(value) => output.push_str(&value.to_string()),
+        PropertyValue::Real(value) if !value.is_finite() => {
+            let text = if value.is_nan() {
+                "NaN"
+            } else if value.is_sign_negative() {
+                "-Infinity"
+            } else {
+                "Infinity"
+            };
+            write_json_string(text, output);
+        }
         PropertyValue::Real(value) => {
             let value = value.to_string();
             output.push_str(&value);
@@ -412,6 +440,8 @@ pub(super) fn write_json(
         PropertyValue::Logical(value) => output.push_str(if *value { "true" } else { "false" }),
         PropertyValue::Character(value) => write_json_string(&value.to_string(), output),
         PropertyValue::String(value) => write_json_string(value, output),
+        PropertyValue::Utf16Character(value) => write_json_units(&[*value], output),
+        PropertyValue::Utf16String(value) => write_json_units(value, output),
         PropertyValue::Object(object) => {
             let properties = json_metadata
                 .get(&object_key(object))
@@ -423,8 +453,11 @@ pub(super) fn write_json(
             }
             output.push_str("{\n");
             for (index, (key, value)) in object.iter().enumerate() {
+                if output.exceeded {
+                    return;
+                }
                 write_indent(depth + 1, output);
-                write_json_string(key, output);
+                write_json_units(key, output);
                 output.push_str(" : ");
                 write_json(
                     value,
@@ -454,11 +487,16 @@ pub(super) fn write_json(
                         | PropertyValue::Logical(_)
                         | PropertyValue::Character(_)
                         | PropertyValue::String(_)
+                        | PropertyValue::Utf16Character(_)
+                        | PropertyValue::Utf16String(_)
                         | PropertyValue::Null
                 )
             }) {
                 output.push_str("[ ");
                 for (index, value) in values.iter().enumerate() {
+                    if output.exceeded {
+                        return;
+                    }
                     if index > 0 {
                         output.push_str(", ");
                     }
@@ -473,6 +511,9 @@ pub(super) fn write_json(
             }
             output.push_str("[\n");
             for (index, value) in values.iter().enumerate() {
+                if output.exceeded {
+                    return;
+                }
                 write_indent(depth + 1, output);
                 let element_metadata = match value_metadata {
                     Some(JsonValueMetadata::Array(values)) => values.get(index),
@@ -491,25 +532,46 @@ pub(super) fn write_json(
     }
 }
 
-fn write_json_string(value: &str, output: &mut String) {
+fn write_json_units(units: &[u16], output: &mut JsonOutput) {
     output.push('"');
-    for character in value.chars() {
+    for character in char::decode_utf16(units.iter().copied()) {
+        if output.exceeded {
+            return;
+        }
         match character {
-            '"' => output.push_str("\\\""),
-            '\\' => output.push_str("\\\\"),
-            '\n' => output.push_str("\\n"),
-            '\r' => output.push_str("\\r"),
-            '\t' => output.push_str("\\t"),
-            character if character <= '\u{001F}' => {
-                output.push_str(&format!("\\u{:04x}", character as u32));
-            }
-            character => output.push(character),
+            Ok(character) => write_json_character(character, output),
+            Err(error) => output.push_str(&format!("\\u{:04x}", error.unpaired_surrogate())),
         }
     }
     output.push('"');
 }
 
-fn write_indent(depth: usize, output: &mut String) {
+fn write_json_string(value: &str, output: &mut JsonOutput) {
+    output.push('"');
+    for character in value.chars() {
+        if output.exceeded {
+            return;
+        }
+        write_json_character(character, output);
+    }
+    output.push('"');
+}
+
+fn write_json_character(character: char, output: &mut JsonOutput) {
+    match character {
+        '"' => output.push_str("\\\""),
+        '\\' => output.push_str("\\\\"),
+        '\n' => output.push_str("\\n"),
+        '\r' => output.push_str("\\r"),
+        '\t' => output.push_str("\\t"),
+        character if character <= '\u{001F}' => {
+            output.push_str(&format!("\\u{:04x}", character as u32));
+        }
+        character => output.push(character),
+    }
+}
+
+fn write_indent(depth: usize, output: &mut JsonOutput) {
     for _ in 0..depth {
         output.push_str("  ");
     }

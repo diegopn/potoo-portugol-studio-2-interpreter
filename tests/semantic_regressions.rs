@@ -131,3 +131,44 @@ fn rejects_duplicate_function_signatures_even_with_a_different_return_type() {
         "programa { funcao inteiro converter(inteiro valor) { retorne valor } funcao real converter(inteiro outro) { retorne outro } funcao inicio() {} }",
     );
 }
+
+#[test]
+fn short_circuit_and_reference_calls_only_initialize_when_guaranteed() {
+    rejects_semantically(
+        "programa { funcao logico marca(inteiro &x){x=1 retorne verdadeiro} funcao inicio(){inteiro x se(falso e marca(x)){} escreva(x)} }",
+    );
+    rejects_semantically(
+        "programa { funcao muda(inteiro &x){} funcao inicio(){inteiro x muda(x) escreva(x)} }",
+    );
+    rejects_semantically(
+        "programa { funcao muda(inteiro &x, logico b){se(b){x=1}} funcao inicio(){inteiro x muda(x,falso) escreva(x)} }",
+    );
+    let mut io = Output::default();
+    execute(
+        "programa { funcao muda(inteiro &x){x=1} funcao inicio(){inteiro x muda(x) escreva(x)} }",
+        &mut io,
+    )
+    .unwrap();
+    assert_eq!(io.0, "1");
+}
+
+#[test]
+fn whole_arrays_and_invalid_entry_signatures_fail_before_effects() {
+    rejects_semantically("programa { funcao inicio(){inteiro a[1] leia(a)} }");
+    let mut io = Output::default();
+    assert!(
+        execute(
+            "programa { inteiro x=1 escreva(\"efeito\") funcao inicio(inteiro n){} }",
+            &mut io
+        )
+        .is_err()
+    );
+    assert!(io.0.is_empty());
+}
+
+#[test]
+fn overloads_select_value_or_reference_without_rejecting_literals() {
+    let mut io = Output::default();
+    execute("programa { funcao inteiro f(inteiro &a){retorne a} funcao inteiro f(real a){retorne 2} funcao inicio(){escreva(f(1.5))} }", &mut io).unwrap();
+    assert_eq!(io.0, "2");
+}

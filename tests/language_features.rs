@@ -1349,16 +1349,50 @@ fn supports_hexadecimal_bitwise_and_shift_operators() {
 }
 
 #[test]
-fn compares_text_and_character_values() {
+fn compares_character_values_and_tests_string_equality() {
     let source = r#"programa {
+  inclua biblioteca Texto
   funcao inicio() {
     caracter letra = 'a'
-    se (letra < 'z' e "ana" < "bia") {
-      escreva("certo")
-    }
+    caracter alto = Texto.obter_caracter("😀", 0)
+    caracter bmp = '\uE000'
+    caracter suplementar = '😀'
+    escreva(letra < 'z', "|", alto < bmp, "|", bmp > alto, "|", alto <= alto, "|", bmp >= bmp)
+    escreva("|", suplementar < bmp, "|", bmp > suplementar)
+    escreva("|", "ana" == "ana", "|", "ana" != "bia")
   }
 }"#;
-    assert_eq!(run(source), "certo");
+    assert_eq!(
+        run(source),
+        "verdadeiro|verdadeiro|verdadeiro|verdadeiro|verdadeiro|verdadeiro|verdadeiro|verdadeiro|verdadeiro"
+    );
+}
+
+#[test]
+fn rejects_ordered_string_comparisons() {
+    for operator in ["<", "<=", ">", ">="] {
+        for operands in [
+            ("a", "b"),
+            (r#""ana""#, "b"),
+            ("vetor[0]", r#""bia""#),
+            (r#""😀""#, r#""\uE000""#),
+            (r#""\uE000""#, r#""😀""#),
+        ] {
+            let source = format!(
+                r#"programa {{
+  funcao inicio() {{
+    cadeia a = "ana", b = "bia", vetor[1] = {{"ana"}}
+    escreva({} {operator} {})
+  }}
+}}"#,
+                operands.0, operands.1
+            );
+            let mut io = TestIo::default();
+            let errors = execute(&source, &mut io).expect_err(&source);
+            assert_eq!(errors[0].kind, DiagnosticKind::Type, "{errors:?}");
+            assert!(io.output.is_empty());
+        }
+    }
 }
 
 #[test]

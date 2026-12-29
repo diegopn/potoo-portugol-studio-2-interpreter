@@ -20,16 +20,7 @@ impl<'a> Interpreter<'a> {
                 format!("a função 'Internet.{name}' espera {arity} argumento(s)"),
             ));
         }
-        let text_argument = |index: usize| -> Result<String, Diagnostic> {
-            match &arguments[index] {
-                Value::String(value) => Ok(value.clone()),
-                Value::Character(value) => Ok(value.to_string()),
-                value => Err(runtime_error(
-                    expression,
-                    format!("esperado um texto, recebido {}", value.type_name()),
-                )),
-            }
-        };
+        let text_argument = |index: usize| arguments[index].text_utf8(expression);
 
         let value = match function_name.as_str() {
             "definir_tempo_limite" => {

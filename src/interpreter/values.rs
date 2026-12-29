@@ -25,16 +25,16 @@ pub(super) fn evaluate_binary(
     match operator {
         Op::Add => match (&left, &right) {
             (Value::Logical(left), Value::Logical(right)) => Ok(Value::Logical(*left || *right)),
-            (Value::String(_), _) | (_, Value::String(_)) => Ok(Value::String(format!(
-                "{}{}",
-                left.to_text(),
-                right.to_text()
-            ))),
-            (Value::Character(_), Value::Character(_)) => Ok(Value::String(format!(
-                "{}{}",
-                left.to_text(),
-                right.to_text()
-            ))),
+            (Value::String(_) | Value::Utf16String(_), _)
+            | (_, Value::String(_) | Value::Utf16String(_))
+            | (
+                Value::Character(_) | Value::Utf16Character(_),
+                Value::Character(_) | Value::Utf16Character(_),
+            ) => {
+                let mut units = left.output_units();
+                units.extend(right.output_units());
+                Ok(Value::from_units(units))
+            }
             _ => numeric_binary(left, right, expression, i32::wrapping_add, |a, b| a + b),
         },
         Op::Subtract => numeric_binary(left, right, expression, i32::wrapping_sub, |a, b| a - b),
@@ -84,14 +84,17 @@ pub(super) fn evaluate_binary(
         }
         Op::Less | Op::LessEqual | Op::Greater | Op::GreaterEqual => {
             let comparison = match (&left, &right) {
-                (Value::String(left), Value::String(right)) => left.cmp(right),
-                (Value::Character(left), Value::Character(right)) => left.cmp(right),
+                (
+                    Value::Character(_) | Value::Utf16Character(_),
+                    Value::Character(_) | Value::Utf16Character(_),
+                ) => left.output_units().cmp(&right.output_units()),
                 _ => {
                     let left = left.as_number(expression)?;
                     let right = right.as_number(expression)?;
-                    left.partial_cmp(&right).ok_or_else(|| {
-                        runtime_error(expression, "não é possível comparar estes valores")
-                    })?
+                    let Some(ordering) = left.partial_cmp(&right) else {
+                        return Ok(Value::Logical(false));
+                    };
+                    ordering
                 }
             };
             Ok(Value::Logical(match operator {
@@ -142,6 +145,12 @@ pub(super) fn values_equal(left: &Value, right: &Value) -> bool {
         (Value::Logical(left), Value::Logical(right)) => left == right,
         (Value::Character(left), Value::Character(right)) => left == right,
         (Value::String(left), Value::String(right)) => left == right,
+        (Value::String(_) | Value::Utf16String(_), Value::Utf16String(_))
+        | (Value::Utf16String(_), Value::String(_))
+        | (Value::Character(_) | Value::Utf16Character(_), Value::Utf16Character(_))
+        | (Value::Utf16Character(_), Value::Character(_)) => {
+            left.output_units() == right.output_units()
+        }
         (Value::Null, Value::Null) => true,
         _ => false,
     }

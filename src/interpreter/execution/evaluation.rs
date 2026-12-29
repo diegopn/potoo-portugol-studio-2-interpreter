@@ -164,13 +164,24 @@ impl<'a> Interpreter<'a> {
                     return Ok(Value::Null);
                 }
                 if name == "escreva" {
-                    let mut output = String::new();
+                    let mut output = Vec::new();
+                    let mut output_bytes = 0usize;
                     for argument in arguments {
-                        let text = self.evaluate(argument)?.to_text();
+                        let units = self.evaluate(argument)?.output_units();
+                        let mut text_bytes = crate::utf16_byte_len(&units);
+                        if output
+                            .last()
+                            .is_some_and(|unit| (0xD800..=0xDBFF).contains(unit))
+                            && units
+                                .first()
+                                .is_some_and(|unit| (0xDC00..=0xDFFF).contains(unit))
+                        {
+                            text_bytes = text_bytes.saturating_sub(2);
+                        }
                         let next_size = self
                             .output_bytes
-                            .checked_add(output.len())
-                            .and_then(|size| size.checked_add(text.len()))
+                            .checked_add(output_bytes)
+                            .and_then(|size| size.checked_add(text_bytes))
                             .ok_or_else(|| {
                                 runtime_error(expression, "limite de saída do programa excedido")
                             })?;
@@ -183,7 +194,8 @@ impl<'a> Interpreter<'a> {
                                 ),
                             ));
                         }
-                        output.push_str(&text);
+                        output_bytes += text_bytes;
+                        output.extend(units);
                     }
                     self.write_output(&output, expression)?;
                     return Ok(Value::Null);
@@ -239,6 +251,8 @@ impl<'a> Interpreter<'a> {
                             &values,
                             expression,
                             self.string_limit,
+                            self.io,
+                            &mut self.stopped,
                         )? {
                             return Ok(result);
                         }

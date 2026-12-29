@@ -18,6 +18,8 @@ pub(super) enum Value {
     Logical(bool),
     Character(char),
     String(String),
+    Utf16Character(u16),
+    Utf16String(Vec<u16>),
     Array(Rc<RefCell<Vec<Rc<RefCell<Value>>>>>),
     Null,
 }
@@ -39,8 +41,8 @@ impl Value {
             Self::Integer(_) => "inteiro",
             Self::Real(_) => "real",
             Self::Logical(_) => "logico",
-            Self::Character(_) => "caracter",
-            Self::String(_) => "cadeia",
+            Self::Character(_) | Self::Utf16Character(_) => "caracter",
+            Self::String(_) | Self::Utf16String(_) => "cadeia",
             Self::Array(_) => "vetor",
             Self::Null => "vazio",
         }
@@ -94,9 +96,57 @@ impl Value {
             Self::Logical(false) => "falso".to_owned(),
             Self::Character(value) => value.to_string(),
             Self::String(value) => value.clone(),
+            Self::Utf16Character(value) => String::from_utf16_lossy(&[*value]),
+            Self::Utf16String(value) => String::from_utf16_lossy(value),
             Self::Array(_) => "[vetor]".to_owned(),
             Self::Null => String::new(),
         }
+    }
+
+    pub(in crate::interpreter) fn from_unit(unit: u16) -> Self {
+        char::from_u32(u32::from(unit))
+            .map(Self::Character)
+            .unwrap_or(Self::Utf16Character(unit))
+    }
+
+    pub(in crate::interpreter) fn from_units(units: Vec<u16>) -> Self {
+        match String::from_utf16(&units) {
+            Ok(text) => Self::String(text),
+            Err(_) => Self::Utf16String(units),
+        }
+    }
+
+    pub(in crate::interpreter) fn text_units(&self) -> Option<Vec<u16>> {
+        match self {
+            Self::String(text) => Some(text.encode_utf16().collect()),
+            Self::Character(character) => Some(character.encode_utf16(&mut [0; 2]).to_vec()),
+            Self::Utf16String(units) => Some(units.clone()),
+            Self::Utf16Character(unit) => Some(vec![*unit]),
+            _ => None,
+        }
+    }
+
+    pub(in crate::interpreter) fn text_utf8(
+        &self,
+        expression: &Expression,
+    ) -> Result<String, Diagnostic> {
+        match self {
+            Self::String(text) => Ok(text.clone()),
+            Self::Character(character) => Ok(character.to_string()),
+            Self::Utf16String(_) | Self::Utf16Character(_) => Err(runtime_error(
+                expression,
+                "o host não aceita texto com unidades UTF-16 isoladas",
+            )),
+            value => Err(runtime_error(
+                expression,
+                format!("esperado um texto, recebido {}", value.type_name()),
+            )),
+        }
+    }
+
+    pub(in crate::interpreter) fn output_units(&self) -> Vec<u16> {
+        self.text_units()
+            .unwrap_or_else(|| self.to_text().encode_utf16().collect())
     }
 
     pub(in crate::interpreter) fn matches_type(&self, ty: Type) -> bool {
@@ -107,7 +157,8 @@ impl Value {
                 | (Self::Integer(_), Type::Real)
                 | (Self::Logical(_), Type::Logical)
                 | (Self::Character(_), Type::Character)
-                | (Self::String(_), Type::String)
+                | (Self::String(_) | Self::Utf16String(_), Type::String)
+                | (Self::Utf16Character(_), Type::Character)
         )
     }
 
@@ -149,6 +200,13 @@ pub(super) struct PreparedTarget {
 
 #[derive(Clone, Debug)]
 pub(super) enum PreparedArgument {
+    Target {
+        value: Rc<RefCell<Value>>,
+        snapshot: Value,
+        ty: Type,
+        dimensions: usize,
+        is_constant: bool,
+    },
     Value {
         value: Value,
         ty: Type,
@@ -186,7 +244,7 @@ pub(crate) struct Interpreter<'a> {
     pub(super) array_elements_allocated: usize,
     pub(super) array_element_limit: usize,
     pub(super) call_depth: usize,
-    pub(super) util_start_time: SystemTime,
+    pub(super) util_start_time: std::time::Instant,
     pub(super) random_state: u64,
     pub(super) objects: ObjectStore,
     pub(super) internet_timeout_millis: u64,

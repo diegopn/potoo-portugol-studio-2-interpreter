@@ -1,12 +1,17 @@
 use super::*;
 
 impl<'a> Analyzer<'a> {
-    pub(super) fn statement(&mut self, statement: &Statement) -> Result<bool, Vec<Diagnostic>> {
+    pub(super) fn statement(&mut self, statement: &Statement) -> Result<Flow, Vec<Diagnostic>> {
         match &statement.kind {
             StatementKind::Block(statements) => {
                 self.scopes.push(HashMap::new());
-                let result = self.sequence(statements);
+                let mut result = self.sequence(statements);
                 self.scopes.pop();
+                if let Ok(flow) = &mut result {
+                    for path in &mut flow.breaks {
+                        path.pop();
+                    }
+                }
                 result
             }
             StatementKind::Variables(variables) => {
@@ -159,11 +164,11 @@ impl<'a> Analyzer<'a> {
                         self.mark_initialized(&variable.name);
                     }
                 }
-                Ok(false)
+                Ok(Flow::normal())
             }
             StatementKind::Expression(expression) => {
                 self.expression(expression)?;
-                Ok(false)
+                Ok(Flow::normal())
             }
             StatementKind::If {
                 condition,
@@ -173,36 +178,29 @@ impl<'a> Analyzer<'a> {
                 let condition_type = self.expression(condition)?;
                 self.expect_scalar(condition_type, Type::Logical, condition)?;
                 let before = self.scopes.clone();
-                let then_returns = self.statement(then_branch)?;
+                let then_flow = self.statement(then_branch)?;
                 let then_scopes = self.scopes.clone();
                 self.scopes = before.clone();
-                let (else_returns, else_scopes) = if let Some(else_branch) = else_branch {
-                    let returns = self.statement(else_branch)?;
-                    (returns, self.scopes.clone())
+                let else_flow = if let Some(else_branch) = else_branch {
+                    self.statement(else_branch)?
                 } else {
-                    (false, before.clone())
+                    Flow::normal()
                 };
-                let mut continuing_paths = Vec::with_capacity(2);
-                if !then_returns {
-                    continuing_paths.push(&then_scopes);
+                let else_scopes = self.scopes.clone();
+                let mut continuing = Vec::new();
+                if then_flow.normal {
+                    continuing.push(then_scopes);
                 }
-                if !else_returns {
-                    continuing_paths.push(&else_scopes);
+                if else_flow.normal {
+                    continuing.push(else_scopes);
                 }
-                let mut merged_scopes = before;
-                for (scope_index, scope) in merged_scopes.iter_mut().enumerate() {
-                    for (name, variable) in scope {
-                        if !continuing_paths.is_empty() {
-                            variable.initialized = continuing_paths.iter().all(|path| {
-                                path.get(scope_index)
-                                    .and_then(|scope| scope.get(name))
-                                    .is_some_and(|branch_variable| branch_variable.initialized)
-                            });
-                        }
-                    }
-                }
-                self.scopes = merged_scopes;
-                Ok(else_branch.is_some() && then_returns && else_returns)
+                self.scopes = merge_scopes(&before, &continuing);
+                let mut breaks = then_flow.breaks;
+                breaks.extend(else_flow.breaks);
+                Ok(Flow {
+                    normal: !continuing.is_empty(),
+                    breaks,
+                })
             }
             StatementKind::While { condition, body } => {
                 let condition_type = self.expression(condition)?;
@@ -212,15 +210,24 @@ impl<'a> Analyzer<'a> {
                 self.statement(body)?;
                 self.loop_depth -= 1;
                 self.scopes = before;
-                Ok(false)
+                Ok(Flow::normal())
             }
             StatementKind::DoWhile { body, condition } => {
+                let before = self.scopes.clone();
                 self.loop_depth += 1;
-                self.statement(body)?;
+                let flow = self.statement(body)?;
                 self.loop_depth -= 1;
-                let condition_type = self.expression(condition)?;
-                self.expect_scalar(condition_type, Type::Logical, condition)?;
-                Ok(false)
+                let mut exits = flow.breaks;
+                if flow.normal {
+                    let condition_type = self.expression(condition)?;
+                    self.expect_scalar(condition_type, Type::Logical, condition)?;
+                    exits.push(self.scopes.clone());
+                }
+                self.scopes = merge_scopes(&before, &exits);
+                Ok(Flow {
+                    normal: !exits.is_empty(),
+                    breaks: Vec::new(),
+                })
             }
             StatementKind::For {
                 initializer,
@@ -236,16 +243,16 @@ impl<'a> Analyzer<'a> {
                     let condition_type = self.expression(condition)?;
                     self.expect_scalar(condition_type, Type::Logical, condition)?;
                 }
-                if let Some(increment) = increment {
-                    self.expression(increment)?;
-                }
                 let before = self.scopes.clone();
                 self.loop_depth += 1;
                 self.statement(body)?;
                 self.loop_depth -= 1;
+                if let Some(increment) = increment {
+                    self.expression(increment)?;
+                }
                 self.scopes = before;
                 self.scopes.pop();
-                Ok(false)
+                Ok(Flow::normal())
             }
             StatementKind::Switch { expression, cases } => {
                 let switch_type = self.expression(expression)?;
@@ -260,8 +267,10 @@ impl<'a> Analyzer<'a> {
                         expression.column,
                     )]);
                 }
+                let before = self.scopes.clone();
                 self.switch_depth += 1;
-                let mut case_returns = true;
+                let mut exits = Vec::new();
+                let mut fallthrough = None;
                 for case in cases {
                     if let Some(value) = &case.value {
                         let case_type = self.expression(value)?;
@@ -274,10 +283,29 @@ impl<'a> Analyzer<'a> {
                             )]);
                         }
                     }
-                    case_returns &= self.sequence_until_break(&case.body)?;
+                    let mut incoming = vec![before.clone()];
+                    if let Some(path) = fallthrough.take() {
+                        incoming.push(path);
+                    }
+                    self.scopes = merge_scopes(&before, &incoming);
+                    let flow = self.sequence(&case.body)?;
+                    exits.extend(flow.breaks);
+                    if flow.normal {
+                        fallthrough = Some(self.scopes.clone());
+                    }
                 }
                 self.switch_depth -= 1;
-                Ok(cases.last().is_some_and(|case| case.value.is_none()) && case_returns)
+                if let Some(path) = fallthrough {
+                    exits.push(path);
+                }
+                if !cases.iter().any(|case| case.value.is_none()) {
+                    exits.push(before.clone());
+                }
+                self.scopes = merge_scopes(&before, &exits);
+                Ok(Flow {
+                    normal: !exits.is_empty(),
+                    breaks: Vec::new(),
+                })
             }
             StatementKind::Return(value) => {
                 if !self.in_function {
@@ -312,7 +340,7 @@ impl<'a> Analyzer<'a> {
                     }
                     (None, None) => {}
                 }
-                Ok(true)
+                Ok(Flow::stopped())
             }
             StatementKind::Break => {
                 if self.loop_depth == 0 && self.switch_depth == 0 {
@@ -323,44 +351,27 @@ impl<'a> Analyzer<'a> {
                         statement.column,
                     )]);
                 }
-                Ok(false)
+                Ok(Flow {
+                    normal: false,
+                    breaks: vec![self.scopes.clone()],
+                })
             }
         }
     }
 
-    pub(super) fn sequence(&mut self, statements: &[Statement]) -> Result<bool, Vec<Diagnostic>> {
-        let mut always_returns = false;
+    pub(super) fn sequence(&mut self, statements: &[Statement]) -> Result<Flow, Vec<Diagnostic>> {
+        let mut flow = Flow::normal();
         for statement in statements {
-            if always_returns {
+            if flow.normal {
+                let next = self.statement(statement)?;
+                flow.normal = next.normal;
+                flow.breaks.extend(next.breaks);
+            } else {
                 let before = self.scopes.clone();
                 self.statement(statement)?;
                 self.scopes = before;
-            } else {
-                always_returns = self.statement(statement)?;
             }
         }
-        Ok(always_returns)
-    }
-
-    pub(super) fn sequence_until_break(
-        &mut self,
-        statements: &[Statement],
-    ) -> Result<bool, Vec<Diagnostic>> {
-        let mut always_returns = false;
-        let mut stopped = false;
-        for statement in statements {
-            if stopped {
-                let before = self.scopes.clone();
-                self.statement(statement)?;
-                self.scopes = before;
-            } else if matches!(&statement.kind, StatementKind::Break) {
-                self.statement(statement)?;
-                stopped = true;
-            } else {
-                always_returns = self.statement(statement)?;
-                stopped = always_returns;
-            }
-        }
-        Ok(always_returns)
+        Ok(flow)
     }
 }
