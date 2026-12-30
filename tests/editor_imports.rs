@@ -8,7 +8,12 @@ fn completes_only_native_include_names() {
     assert_eq!(context.start, source.chars().count() - 3);
 
     let empty = "programa {\n inclua biblioteca ";
-    assert_eq!(editor_library_context(empty, empty.chars().count()).unwrap().prefix, "");
+    assert_eq!(
+        editor_library_context(empty, empty.chars().count())
+            .unwrap()
+            .prefix,
+        ""
+    );
     for invalid in [
         "programa {\n // inclua biblioteca Gra",
         "programa {\n funcao inicio() { inclua biblioteca Gra",
@@ -16,7 +21,10 @@ fn completes_only_native_include_names() {
         "programa {\n inclua biblioteca Graficos ",
         "programa {\n escreva(\"inclua biblioteca Gra",
     ] {
-        assert!(editor_library_context(invalid, invalid.chars().count()).is_none(), "{invalid}");
+        assert!(
+            editor_library_context(invalid, invalid.chars().count()).is_none(),
+            "{invalid}"
+        );
     }
 }
 

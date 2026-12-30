@@ -3,10 +3,17 @@ use potoo_portugol_interpreter::{editor_declared_identifiers, recoverable_statem
 #[test]
 fn completion_uses_native_scopes_and_omits_unverified_declarations() {
     let complete = "programa {\n inteiro a, b\n funcao inteiro soma(inteiro x, inteiro y) {\n  inteiro local\n  retorne x + y\n }\n}";
-    assert_eq!(editor_declared_identifiers(complete), ["a", "b", "soma", "x", "y", "local"]);
+    assert_eq!(
+        editor_declared_identifiers(complete),
+        ["a", "b", "soma", "x", "y", "local"]
+    );
     let incomplete = "programa {\n funcao inicio() {\n  inteiro a, b\n  inteiro quebrado =";
-    assert_eq!(editor_declared_identifiers(incomplete), ["inicio", "a", "b"]);
-    let comments = "programa {\n funcao inicio() { escreva(\"inteiro falso\") // inteiro outro\n }\n}";
+    assert_eq!(
+        editor_declared_identifiers(incomplete),
+        ["inicio", "a", "b"]
+    );
+    let comments =
+        "programa {\n funcao inicio() { escreva(\"inteiro falso\") // inteiro outro\n }\n}";
     assert_eq!(editor_declared_identifiers(comments), ["inicio"]);
 }
 

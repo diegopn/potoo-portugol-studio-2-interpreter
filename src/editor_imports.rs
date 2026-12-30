@@ -30,10 +30,13 @@ fn imports(tokens: &[Token]) -> Vec<(Library, usize, usize)> {
             T::LeftBrace => depth += 1,
             T::RightBrace => {
                 depth = depth.saturating_sub(1);
-                if depth == 0 { break; }
+                if depth == 0 {
+                    break;
+                }
             }
             T::Identifier(word) if depth == 1 && word == "inclua" => {
-                let Some((library, consumed)) = crate::parser::editor_include(&tokens[index..]) else {
+                let Some((library, consumed)) = crate::parser::editor_include(&tokens[index..])
+                else {
                     break;
                 };
                 result.push((library, index, consumed));
@@ -65,7 +68,10 @@ pub fn editor_library_context(source: &str, cursor: usize) -> Option<EditorLibra
         if library.name != "__editor_library__" {
             return None;
         }
-        return Some(EditorLibraryContext { start: cursor, prefix: String::new() });
+        return Some(EditorLibraryContext {
+            start: cursor,
+            prefix: String::new(),
+        });
     }
     if name.range.end != before.len() {
         return None;
@@ -77,9 +83,16 @@ pub fn editor_library_context(source: &str, cursor: usize) -> Option<EditorLibra
 
 /// Resolves a library name or alias using the same case rules as the interpreter.
 pub fn editor_library_members(source: &str, cursor: usize, owner: &str) -> &'static [&'static str] {
-    let Some(before) = before_cursor(source, cursor) else { return &[] };
-    let Some(tokens) = lex_for_highlight(before, &|| false) else { return &[] };
-    imports(&tokens).into_iter()
+    let Some(before) = before_cursor(source, cursor) else {
+        return &[];
+    };
+    let Some(tokens) = lex_for_highlight(before, &|| false) else {
+        return &[];
+    };
+    imports(&tokens)
+        .into_iter()
         .find(|(library, _, _)| library.name == owner || library.alias.as_deref() == Some(owner))
-        .map_or(&[], |(library, _, _)| crate::catalog::library_members(&library.name))
+        .map_or(&[], |(library, _, _)| {
+            crate::catalog::library_members(&library.name)
+        })
 }

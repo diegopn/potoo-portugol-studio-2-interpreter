@@ -93,8 +93,12 @@ pub fn statement_range(source: &str, line: usize, column: usize) -> Option<Range
 ///
 /// Structural statements and possible continuations are deliberately left
 /// intact. The native lexer keeps comments and literals opaque.
-pub fn recoverable_statement_range(source: &str, line: usize, column: usize) -> Option<Range<usize>> {
-    use crate::lexer::{lex_for_editor, TokenKind as T};
+pub fn recoverable_statement_range(
+    source: &str,
+    line: usize,
+    column: usize,
+) -> Option<Range<usize>> {
+    use crate::lexer::{TokenKind as T, lex_for_editor};
     let target = position(source, line, column)?;
     let range = statement_range(source, line, column)?;
     if !range.contains(&target) && target != range.end {
@@ -105,18 +109,25 @@ pub fn recoverable_statement_range(source: &str, line: usize, column: usize) -> 
     }
     let tokens = lex_for_editor(source);
     let mut selected = tokens.iter().filter(|token| {
-        token.range.start >= range.start && token.range.end <= range.end
+        token.range.start >= range.start
+            && token.range.end <= range.end
             && !matches!(token.kind, T::Eof)
     });
     let first = selected.next()?;
     // A block or a compound statement cannot be safely removed.
-    if selected.clone().any(|token| matches!(token.kind, T::LeftBrace | T::RightBrace | T::Semicolon)) {
+    if selected
+        .clone()
+        .any(|token| matches!(token.kind, T::LeftBrace | T::RightBrace | T::Semicolon))
+    {
         return None;
     }
-    let T::Identifier(name) = &first.kind else { return None; };
+    let T::Identifier(name) = &first.kind else {
+        return None;
+    };
     // The editor lexer represents an isolated invalid character as an empty
     // identifier. Removing that single token cannot alter a surrounding block.
-    if name.is_empty() && source.get(first.range.clone())?.chars().count() == 1
+    if name.is_empty()
+        && source.get(first.range.clone())?.chars().count() == 1
         && selected.clone().next().is_none()
     {
         return Some(range);
@@ -124,18 +135,41 @@ pub fn recoverable_statement_range(source: &str, line: usize, column: usize) -> 
     let is_declaration = crate::parser::is_type_name(name) || name == "const";
     let is_command = matches!(name.as_str(), "escreva" | "leia" | "retorne");
     let is_assignment = !crate::language_info::is_reserved_word(name)
-        && selected.next().is_some_and(|token| matches!(token.kind, T::Equal));
+        && selected
+            .next()
+            .is_some_and(|token| matches!(token.kind, T::Equal));
     if !is_declaration && !is_command && !is_assignment {
         return None;
     }
     // A missing operand may be diagnosed at the next statement.
     if target == range.start {
-        let previous = tokens.iter().rev().find(|token| token.range.end <= range.start && !matches!(token.kind, T::Newline));
-        if previous.is_some_and(|token| token.line < first.line && matches!(token.kind,
-            T::Equal | T::Plus | T::Minus | T::Star | T::Slash | T::Percent |
-            T::Comma | T::LeftParen | T::LeftBracket | T::Less | T::Greater |
-            T::Ampersand | T::Pipe | T::PlusEqual | T::MinusEqual | T::StarEqual | T::SlashEqual
-        )) {
+        let previous = tokens
+            .iter()
+            .rev()
+            .find(|token| token.range.end <= range.start && !matches!(token.kind, T::Newline));
+        if previous.is_some_and(|token| {
+            token.line < first.line
+                && matches!(
+                    token.kind,
+                    T::Equal
+                        | T::Plus
+                        | T::Minus
+                        | T::Star
+                        | T::Slash
+                        | T::Percent
+                        | T::Comma
+                        | T::LeftParen
+                        | T::LeftBracket
+                        | T::Less
+                        | T::Greater
+                        | T::Ampersand
+                        | T::Pipe
+                        | T::PlusEqual
+                        | T::MinusEqual
+                        | T::StarEqual
+                        | T::SlashEqual
+                )
+        }) {
             return None;
         }
     }

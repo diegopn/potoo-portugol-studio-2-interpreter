@@ -54,7 +54,8 @@ fn statement_tokens(tokens: &[Token], line: usize, column: usize) -> Option<&[To
         .position(|t| (t.line, t.column) == (line, column))?;
     let mut depth = 0usize;
     let mut end = start;
-    let is_header = matches!(&tokens[start].kind, T::Identifier(word) if word == "se" || word == "enquanto");
+    let is_header =
+        matches!(&tokens[start].kind, T::Identifier(word) if word == "se" || word == "enquanto");
     for token in &tokens[start..] {
         if is_header && depth == 0 && matches!(token.kind, T::LeftBrace) {
             break;

@@ -57,11 +57,7 @@ pub struct EditorLineAnalysis {
 }
 
 /// Inspects a line of an already parsed program, including nested statements.
-pub fn editor_line(
-    program: &Program,
-    source: &str,
-    line: usize,
-) -> Option<EditorLineAnalysis> {
+pub fn editor_line(program: &Program, source: &str, line: usize) -> Option<EditorLineAnalysis> {
     if source.lines().nth(line.saturating_sub(1)).is_some_and(|row| row.trim_start().starts_with("programa"))
         && let Some(token) = crate::lexer::lex_for_editor(source).iter().find(|token| {
             token.line == line && matches!(&token.kind, crate::lexer::TokenKind::Identifier(word) if word == "programa")
@@ -100,8 +96,7 @@ pub fn editor_line(
                 })
                 .map(|library| library.name.clone())
         });
-        call.arguments =
-            crate::call_arguments(source, analysis.line, analysis.column);
+        call.arguments = crate::call_arguments(source, analysis.line, analysis.column);
     }
     Some(analysis)
 }
@@ -207,22 +202,18 @@ fn analyze_statement(statement: &Statement, line: usize) -> Option<EditorLineAna
                 ) =>
                 {
                     match &callee.kind {
-                        ExpressionKind::Variable(name) => {
-                            Some(EditorCall {
-                                receiver: None,
+                        ExpressionKind::Variable(name) => Some(EditorCall {
+                            receiver: None,
+                            member: name.clone(),
+                            arguments: Vec::new(),
+                            library: None,
+                        }),
+                        ExpressionKind::Member { target, name } => {
+                            expression_name(target).map(|receiver| EditorCall {
+                                receiver: Some(receiver),
                                 member: name.clone(),
                                 arguments: Vec::new(),
                                 library: None,
-                            })
-                        }
-                        ExpressionKind::Member { target, name } => {
-                            expression_name(target).map(|receiver| {
-                                EditorCall {
-                                    receiver: Some(receiver),
-                                    member: name.clone(),
-                                    arguments: Vec::new(),
-                                    library: None,
-                                }
                             })
                         }
                         _ => None,
@@ -364,7 +355,13 @@ fn type_name(data_type: Type) -> &'static str {
 
 fn empty_program(line: usize, column: usize) -> EditorLineAnalysis {
     EditorLineAnalysis {
-        line, column, construct: EditorConstruct::Program, name: None, return_type: None,
-        parameters: Vec::new(), variables: Vec::new(), call: None,
+        line,
+        column,
+        construct: EditorConstruct::Program,
+        name: None,
+        return_type: None,
+        parameters: Vec::new(),
+        variables: Vec::new(),
+        call: None,
     }
 }
