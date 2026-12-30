@@ -107,6 +107,8 @@ pub enum ExpressionKind {
     Logical(bool),
     Character(char),
     String(String),
+    Utf16Character(u16),
+    Utf16String(Vec<u16>),
     ArrayLiteral(Vec<Expression>),
     Variable(String),
     Unary {

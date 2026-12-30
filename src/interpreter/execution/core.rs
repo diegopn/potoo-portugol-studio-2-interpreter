@@ -74,7 +74,7 @@ impl<'a> Interpreter<'a> {
             }
             Flow::Stop => return Ok(Value::Null),
         }
-        if !self.functions.contains_key("inicio") {
+        if !self.functions.contains_key(crate::ENTRY_POINT) {
             return Err(Diagnostic::new(
                 DiagnosticKind::Runtime,
                 "função 'inicio' não encontrada",
@@ -82,7 +82,7 @@ impl<'a> Interpreter<'a> {
                 1,
             ));
         }
-        self.call_function("inicio", &[], 1, 1)
+        self.call_function(crate::ENTRY_POINT, &[], 1, 1)
     }
 
     pub(in crate::interpreter) fn execute_statement(

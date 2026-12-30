@@ -38,7 +38,7 @@ pub(super) fn callable_name(expression: &Expression) -> Option<String> {
 }
 
 pub(super) fn is_reserved_function(name: &str) -> bool {
-    matches!(name, "leia" | "escreva" | "limpa" | "sorteia")
+    crate::language_info::is_builtin_function(name)
 }
 
 pub(super) fn is_constant_literal(expression: &Expression) -> bool {
@@ -47,7 +47,9 @@ pub(super) fn is_constant_literal(expression: &Expression) -> bool {
         | ExpressionKind::Real(_)
         | ExpressionKind::Logical(_)
         | ExpressionKind::Character(_)
-        | ExpressionKind::String(_) => true,
+        | ExpressionKind::String(_)
+        | ExpressionKind::Utf16Character(_)
+        | ExpressionKind::Utf16String(_) => true,
         ExpressionKind::Unary {
             operator: UnaryOperator::Positive | UnaryOperator::Negate,
             operand,

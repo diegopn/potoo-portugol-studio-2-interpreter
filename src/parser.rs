@@ -4,7 +4,10 @@ mod statements;
 
 use std::mem::discriminant;
 
-use crate::{Diagnostic, DiagnosticKind, ast::*, lexer::Token, lexer::TokenKind};
+use crate::{
+    Diagnostic, DiagnosticKind, ast::*, language_info::is_reserved_word, lexer::Token,
+    lexer::TokenKind,
+};
 
 const MAX_STATEMENT_NESTING: usize = 128;
 const MAX_EXPRESSION_NESTING: usize = 128;
@@ -14,6 +17,17 @@ pub struct Parser {
     pub(super) current: usize,
     pub(super) statement_depth: usize,
     pub(super) expression_depth: usize,
+    debug_closers: Option<usize>,
+}
+
+// Parse an include with the same rules used by the program parser.
+pub(crate) fn editor_include(tokens: &[Token]) -> Option<(Library, usize)> {
+    let mut parser = Parser::new(tokens.to_vec());
+    if !parser.check_word("inclua") {
+        return None;
+    }
+    let library = parser.include().ok()?;
+    Some((library, parser.current))
 }
 
 impl Parser {
@@ -23,10 +37,11 @@ impl Parser {
             current: 0,
             statement_depth: 0,
             expression_depth: 0,
+            debug_closers: None,
         }
     }
 
-    pub fn parse(mut self) -> Result<Program, Vec<Diagnostic>> {
+    pub fn parse(&mut self) -> Result<Program, Vec<Diagnostic>> {
         self.skip_terminators();
         self.consume_word("programa", "o programa deve começar com 'programa'")?;
         self.skip_newlines();
@@ -55,7 +70,7 @@ impl Parser {
                 return Err(self.error("esperada uma função ou declaração no programa"));
             }
         }
-        self.consume(TokenKind::RightBrace, "esperado '}' para fechar o programa")?;
+        self.consume_debug_brace("esperado '}' para fechar o programa", true)?;
         self.skip_newlines();
         if !self.is_at_end() {
             return Err(self.error("há código depois do fim do programa"));
@@ -87,6 +102,31 @@ impl Parser {
         }
     }
 
+    fn consume_debug_brace(&mut self, message: &str, allow: bool) -> Result<(), Vec<Diagnostic>> {
+        if allow
+            && self.is_at_end()
+            && let Some(count) = &mut self.debug_closers
+        {
+            *count += 1;
+            return Ok(());
+        }
+        self.consume(TokenKind::RightBrace, message)
+    }
+
+    pub(super) fn complete_debug_prefix(source: &str) -> Option<String> {
+        let mut parser = Self::new(crate::lexer::scan(source).ok()?);
+        parser.debug_closers = Some(0);
+        parser.parse().ok()?;
+        let count = parser.debug_closers?;
+        let completed = if count == 0 {
+            source.to_owned()
+        } else {
+            format!("{source}\n{}", vec!["}"; count].join("\n"))
+        };
+        crate::parse(&completed).ok()?;
+        Some(completed)
+    }
+
     fn consume(&mut self, kind: TokenKind, message: &str) -> Result<(), Vec<Diagnostic>> {
         if self.matches(&kind) {
             Ok(())
@@ -109,6 +149,8 @@ impl Parser {
             | TokenKind::Real(_)
             | TokenKind::String(_)
             | TokenKind::Character(_)
+            | TokenKind::Utf16Character(_)
+            | TokenKind::Utf16String(_)
             | TokenKind::LeftParen
             | TokenKind::Plus
             | TokenKind::Minus
@@ -192,41 +234,9 @@ impl Parser {
     }
 }
 
-fn is_type_name(name: &str) -> bool {
+pub(crate) fn is_type_name(name: &str) -> bool {
     matches!(
         name,
         "inteiro" | "real" | "logico" | "caracter" | "cadeia" | "vazio"
-    )
-}
-
-fn is_reserved_word(name: &str) -> bool {
-    matches!(
-        name,
-        "real"
-            | "inteiro"
-            | "vazio"
-            | "logico"
-            | "cadeia"
-            | "caracter"
-            | "faca"
-            | "enquanto"
-            | "para"
-            | "se"
-            | "senao"
-            | "const"
-            | "funcao"
-            | "programa"
-            | "escolha"
-            | "caso"
-            | "contrario"
-            | "pare"
-            | "retorne"
-            | "inclua"
-            | "biblioteca"
-            | "nao"
-            | "e"
-            | "ou"
-            | "verdadeiro"
-            | "falso"
     )
 }

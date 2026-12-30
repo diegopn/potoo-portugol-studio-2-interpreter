@@ -319,7 +319,7 @@ fn object_nonfinite_reals_remain_real_until_serialized_and_reparsed() {
     for (expression, is_expected, text) in [
         ("Matematica.potencia(-1.0,0.5)", "lido!=lido", "NaN"),
         ("-Matematica.logaritmo(0.0,2.0)", "lido>1.0", "Infinity"),
-        ("Matematica.logaritmo(0.0,2.0)", "lido< -1.0", "-Infinity"),
+        ("Matematica.logaritmo(0.0,2.0)", "lido< (-1.0)", "-Infinity"),
     ] {
         let source = format!(
             r#"programa {{ inclua biblioteca Objetos
@@ -349,7 +349,7 @@ funcao inicio(){
   inteiro o=Objetos.criar_objeto_via_json("{\"mais\":1e400,\"menos\":-1e400,\"valores\":[1e400,-1e400]}")
   real mais=Objetos.obter_propriedade_tipo_real(o,"mais")
   real menos=Objetos.obter_propriedade_tipo_real_em_vetor(o,"valores",1)
-  escreva(mais>1.0,"|",menos< -1.0,"|",Objetos.obter_json(o))
+  escreva(mais>1.0,"|",menos< (-1.0),"|",Objetos.obter_json(o))
 } }"#),
         "verdadeiro|verdadeiro|{\n  \"mais\" : \"Infinity\",\n  \"menos\" : \"-Infinity\",\n  \"valores\" : [ \"Infinity\", \"-Infinity\" ]\n}"
     );

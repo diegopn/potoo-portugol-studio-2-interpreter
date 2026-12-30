@@ -87,6 +87,10 @@ The library surface and its host traits are defined in `src/lib.rs` and the modu
 
 The runtime checks `should_stop` at statement and loop boundaries. Debug callbacks precede statement execution and expose the current scope. A stop inside a function call unwinds the surrounding expression without evaluating its remaining effects; execution ends successfully. Graphics arguments retain their numeric host types for validation by the host.
 
+## UTF-16 source literals
+
+The lexer preserves isolated UTF-16 units in Unicode escapes such as \uD800. Valid pairs become ordinary text, while isolated units use the existing UTF-16 runtime values. Character escapes can also carry a single isolated unit. Malformed hexadecimal escapes remain lexical errors. The official lexer permits four-digit Unicode escapes. Runtime behavior for isolated source escapes has not been independently confirmed against the original environment.
+
 ## Diagnostics and failure behavior
 
 - Syntax and analysis errors should identify the relevant source span or location where the current model supports it.
@@ -123,3 +127,9 @@ Use unit tests for local helpers and integration tests for language-visible beha
 - Keep parser, analyzer, runtime and CLI responsibilities distinct.
 - Keep the crate independently buildable with its declared dependencies; do not add a dependency for work already handled by the standard library without measured need.
 - Keep resource-heavy or nondeterministic host effects behind explicit interfaces and keep tests deterministic.
+
+## Signed operands after binary operators
+
+Potoo requires parentheses around a unary sign immediately following a binary expression operator. For example, use `3 + (-2)` in place of `3 + -2`. A sign at the start of an expression, including an assignment value or a function argument, remains valid where the language supports it. Languages without expression grouping can use a separate variable for the signed value.
+
+This is a Potoo policy where the original reference permits the unparenthesized form. Each interpreter owns its validation and diagnostic.

@@ -112,3 +112,41 @@ fn object_keys_values_and_json_round_trip_isolated_units() {
     .unwrap();
     assert_eq!(host.output, [0xDE00, b'|' as u16, 0xDE00]);
 }
+
+#[test]
+fn source_literals_preserve_unpaired_utf16_units() {
+    let mut host = Utf16Host::default();
+    execute(
+        r#"programa {
+  inclua biblioteca Tipos --> tipos
+  funcao inicio() {
+    cadeia alto = "\uD800"
+    cadeia baixo = "\uDC00"
+    caracter c = '\uD800'
+    escreva(alto, "|", baixo, "|", alto + baixo, "|", "\uD800A\uDC00")
+    escreva("|", tipos.caracter_para_cadeia(c), "|", "\uD83D\uDE00", "\u0041")
+  }
+}"#,
+        &mut host,
+    )
+    .unwrap();
+    assert_eq!(
+        host.output,
+        [
+            0xD800, 0x7C, 0xDC00, 0x7C, 0xD800, 0xDC00, 0x7C, 0xD800, 0x41, 0xDC00, 0x7C, 0xD800,
+            0x7C, 0xD83D, 0xDE00, 0x41,
+        ]
+    );
+}
+
+#[test]
+fn malformed_unicode_escape_still_reports_a_diagnostic() {
+    let mut host = Utf16Host::default();
+    let errors = execute(
+        r#"programa { funcao inicio() { escreva("\uD80Z") } }"#,
+        &mut host,
+    )
+    .unwrap_err();
+    assert!(!errors.is_empty());
+    assert!(host.output.is_empty());
+}

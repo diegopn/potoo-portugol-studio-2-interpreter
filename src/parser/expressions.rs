@@ -151,6 +151,9 @@ impl Parser {
                 break;
             }
             self.advance();
+            if self.check(&TokenKind::Plus) || self.check(&TokenKind::Minus) {
+                return Err(self.error("use parênteses ao aplicar sinal após um operador binário, por exemplo 3 + (-2)"));
+            }
             let right = self.expression(precedence + 1)?;
             left_height = left_height.max(expression_height(&right)) + 1;
             self.check_expression_height(left_height)?;
@@ -185,6 +188,8 @@ impl Parser {
             TokenKind::Real(value) => ExpressionKind::Real(value),
             TokenKind::String(value) => ExpressionKind::String(value),
             TokenKind::Character(value) => ExpressionKind::Character(value),
+            TokenKind::Utf16Character(value) => ExpressionKind::Utf16Character(value),
+            TokenKind::Utf16String(value) => ExpressionKind::Utf16String(value),
             TokenKind::Identifier(value) if value == "verdadeiro" => ExpressionKind::Logical(true),
             TokenKind::Identifier(value) if value == "falso" => ExpressionKind::Logical(false),
             TokenKind::Identifier(value) if value == "nao" => ExpressionKind::Unary {
@@ -402,6 +407,8 @@ fn expression_height(expression: &Expression) -> usize {
         | ExpressionKind::Logical(_)
         | ExpressionKind::Character(_)
         | ExpressionKind::String(_)
+        | ExpressionKind::Utf16Character(_)
+        | ExpressionKind::Utf16String(_)
         | ExpressionKind::Variable(_) => 0,
     };
     child_height

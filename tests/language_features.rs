@@ -1034,15 +1034,11 @@ fn decodes_unicode_octal_and_control_character_escapes() {
 }
 
 #[test]
-fn rejects_unicode_escapes_that_are_not_valid_scalar_values() {
-    let mut io = TestIo::default();
-    let error = execute(
-        r#"programa { funcao inicio() { escreva("\uD800") } }"#,
-        &mut io,
-    )
-    .expect_err("unpaired UTF-16 surrogate cannot be represented as a Portugol character");
-
-    assert_eq!(error[0].kind, DiagnosticKind::Lexical);
+fn default_output_replaces_unpaired_utf16_units() {
+    assert_eq!(
+        run(r#"programa { funcao inicio() { escreva("\uD800") } }"#),
+        "�"
+    );
 }
 
 #[test]

@@ -1,13 +1,39 @@
 //! Reusable Portugol language engine for the Potoo IDE and other Rust apps.
 
+mod constant_indices;
+pub use constant_indices::{ConstantIndexViolation, constant_index_violations};
+mod constant_conditions;
+pub use constant_conditions::{ConstantCondition, constant_conditions};
+mod editor_imports;
+pub use editor_imports::{EditorLibraryContext, editor_library_context, editor_library_members};
+mod editor_line;
+pub use editor_line::{
+    EditorCall, EditorConstruct, EditorDimension, EditorLineAnalysis, EditorSymbol, editor_line,
+};
+mod editor_tokens;
+pub use editor_tokens::{EditorToken, EditorTokenKind, editor_tokens};
+mod editor_expression;
+pub use editor_expression::{EditorExpression, editor_expression};
+/// Canonical spelling of the assignment operator for source presentation.
+pub const ASSIGNMENT_OPERATOR: &str = "=";
+
 pub mod ast;
+mod call_arguments;
+pub mod catalog;
 mod graphics_constants;
 mod interpreter;
 mod keyboard;
+mod language_info;
 mod lexer;
 mod objects;
 mod parser;
 mod semantic;
+mod statement_range;
+
+pub use call_arguments::call_arguments;
+pub use statement_range::{recoverable_statement_range, statement_range};
+
+pub use language_info::{BUILTIN_FUNCTIONS, ENTRY_POINT, LANGUAGE_KEYWORDS};
 
 use std::fmt;
 use std::time::Duration;
@@ -442,6 +468,17 @@ pub fn parse(source: &str) -> Result<ast::Program, Vec<Diagnostic>> {
     parser::Parser::new(tokens).parse()
 }
 
+/// Completes only the program, entry function and conditionals at EOF for debugger recovery.
+/// Open loops and other functions are rejected. The result is parsed strictly before return.
+pub fn complete_debug_prefix(source: &str) -> Option<String> {
+    parser::Parser::complete_debug_prefix(source)
+}
+
+/// Checks a parsed program using the same semantic rules as execution.
+pub fn check(program: &ast::Program) -> Result<(), Vec<Diagnostic>> {
+    semantic::analyze(program)
+}
+
 /// Parses and executes a source file with explicit execution limits.
 pub fn execute_with_options(
     source: &str,
@@ -449,6 +486,51 @@ pub fn execute_with_options(
     options: ExecutionOptions,
 ) -> Result<(), Vec<Diagnostic>> {
     let program = parse(source)?;
-    semantic::analyze(&program)?;
+    check(&program)?;
     interpreter::Interpreter::new(program, io, options).execute()
+}
+
+mod editor;
+
+pub use editor::{SourceRegion, SourceRegionKind};
+
+/// Returns literal and comment ranges from the native lexer, including
+/// unfinished regions. Returns None when cancelled.
+pub fn editor_regions(source: &str, cancelled: &dyn Fn() -> bool) -> Option<Vec<SourceRegion>> {
+    lexer::editor_regions(source, cancelled)
+}
+
+/// Whether a block comment beginning on this line is unterminated.
+pub fn editor_unclosed_block_comment_on_line(source: &str, line: usize) -> bool {
+    if line == 0 {
+        return false;
+    }
+    let Some(regions) = editor_regions(source, &|| false) else {
+        return false;
+    };
+    let characters: Vec<_> = source.chars().collect();
+    let start: usize = source
+        .split_inclusive('\n')
+        .take(line - 1)
+        .map(|part| part.chars().count())
+        .sum();
+    let end = source
+        .split_inclusive('\n')
+        .take(line)
+        .map(|part| part.chars().count())
+        .sum();
+    regions.into_iter().any(|region| {
+        region.kind == SourceRegionKind::Comment
+            && !region.closed
+            && (start..end).contains(&region.range.start)
+            && characters.get(region.range.start..region.range.start + 2) == Some(&['/', '*'][..])
+    })
+}
+
+mod editor_identifiers;
+pub use editor_identifiers::editor_declared_identifiers;
+
+/// Whether this built-in output command appends a line break.
+pub fn editor_output_line_break(name: &str) -> Option<bool> {
+    (name == language_info::WRITE_NAME).then_some(false)
 }

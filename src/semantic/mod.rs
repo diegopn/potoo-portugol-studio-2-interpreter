@@ -123,24 +123,9 @@ impl<'a> Analyzer<'a> {
     }
 
     fn analyze(mut self) -> Result<(), Vec<Diagnostic>> {
-        let supported_libraries = [
-            "Arquivos",
-            "Calendario",
-            "Graficos",
-            "Internet",
-            "Matematica",
-            "Mouse",
-            "Objetos",
-            "ServicosWeb",
-            "Sons",
-            "Teclado",
-            "Texto",
-            "Tipos",
-            "Util",
-        ];
         let mut library_symbols = HashSet::new();
         for library in &self.program.libraries {
-            if !supported_libraries.contains(&library.name.as_str()) {
+            if !crate::catalog::LIBRARIES.contains(&library.name.as_str()) {
                 return Err(vec![self.error_at(
                     DiagnosticKind::Type,
                     format!("biblioteca '{}' não encontrada", library.name),
@@ -167,7 +152,7 @@ impl<'a> Analyzer<'a> {
                 )]);
             }
         }
-        if !self.functions.contains_key("inicio") {
+        if !self.functions.contains_key(crate::ENTRY_POINT) {
             return Err(vec![self.error_at(
                 DiagnosticKind::Type,
                 "função 'inicio' não encontrada",
@@ -175,11 +160,11 @@ impl<'a> Analyzer<'a> {
                 1,
             )]);
         }
-        if !self.functions["inicio"]
+        if !self.functions[crate::ENTRY_POINT]
             .iter()
             .any(|function| function.parameters.is_empty())
         {
-            let function = self.functions["inicio"][0];
+            let function = self.functions[crate::ENTRY_POINT][0];
             return Err(vec![self.error_at(
                 DiagnosticKind::Type,
                 "a execução exige uma função 'inicio' sem parâmetros",
@@ -313,3 +298,23 @@ mod types;
 
 use builtins::*;
 use helpers::*;
+
+#[cfg(test)]
+mod catalog_tests {
+    use super::*;
+
+    #[test]
+    fn catalog_members_are_supported_by_semantic_analysis() {
+        let program = crate::parse("programa { funcao inicio() {} }").unwrap();
+        let analyzer = Analyzer::new(&program);
+        for &library in crate::catalog::LIBRARIES {
+            for &member in crate::catalog::library_members(library) {
+                assert!(
+                    builtin_signature(library, member).is_some()
+                        || analyzer.constant_type(library, member).is_some(),
+                    "{library}.{member}"
+                );
+            }
+        }
+    }
+}

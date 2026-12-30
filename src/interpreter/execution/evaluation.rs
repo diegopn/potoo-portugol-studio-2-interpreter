@@ -25,6 +25,8 @@ impl<'a> Interpreter<'a> {
             | ExpressionKind::Logical(_)
             | ExpressionKind::Character(_)
             | ExpressionKind::String(_)
+            | ExpressionKind::Utf16Character(_)
+            | ExpressionKind::Utf16String(_)
             | ExpressionKind::ArrayLiteral(_)
             | ExpressionKind::Variable(_) => self.evaluate_literal_or_variable(expression),
             ExpressionKind::Unary { .. } | ExpressionKind::Binary { .. } => {
@@ -51,6 +53,8 @@ impl<'a> Interpreter<'a> {
             ExpressionKind::Logical(value) => Ok(Value::Logical(*value)),
             ExpressionKind::Character(value) => Ok(Value::Character(*value)),
             ExpressionKind::String(value) => Ok(Value::String(value.clone())),
+            ExpressionKind::Utf16Character(value) => Ok(Value::Utf16Character(*value)),
+            ExpressionKind::Utf16String(value) => Ok(Value::Utf16String(value.clone())),
             ExpressionKind::ArrayLiteral(_) => Err(runtime_error(
                 expression,
                 "valores entre chaves só podem iniciar vetores e matrizes",
@@ -163,7 +167,7 @@ impl<'a> Interpreter<'a> {
                     self.read_into(arguments, expression)?;
                     return Ok(Value::Null);
                 }
-                if name == "escreva" {
+                if name == crate::language_info::WRITE_NAME {
                     let mut output = Vec::new();
                     let mut output_bytes = 0usize;
                     for argument in arguments {

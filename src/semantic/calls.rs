@@ -7,7 +7,7 @@ impl<'a> Analyzer<'a> {
         arguments: &[Expression],
         expression: &Expression,
     ) -> Result<ValueType, Vec<Diagnostic>> {
-        if name == "escreva" {
+        if name == crate::language_info::WRITE_NAME {
             if arguments.is_empty() {
                 return Err(vec![self.error_at(
                     DiagnosticKind::Type,
