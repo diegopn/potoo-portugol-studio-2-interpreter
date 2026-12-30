@@ -5,6 +5,8 @@ pub(in crate::interpreter) fn call_text_builtin(
     arguments: &[Value],
     expression: &Expression,
     max_string_bytes: usize,
+    io: &mut dyn RuntimeIo,
+    stopped: &mut bool,
 ) -> Result<Option<Value>, Diagnostic> {
     let function_name = name.to_owned();
     let arity = match function_name.as_str() {
@@ -20,111 +22,106 @@ pub(in crate::interpreter) fn call_text_builtin(
         ));
     }
 
-    let string_argument = |index: usize| -> Result<String, Diagnostic> {
-        match &arguments[index] {
-            Value::String(value) => Ok(value.clone()),
-            Value::Character(value) => Ok(value.to_string()),
-            value => Err(runtime_error(
+    let string_argument = |index: usize| -> Result<Vec<u16>, Diagnostic> {
+        arguments[index].text_units().ok_or_else(|| {
+            runtime_error(
                 expression,
-                format!("esperado um texto, recebido {}", value.type_name()),
-            )),
-        }
+                format!(
+                    "esperado um texto, recebido {}",
+                    arguments[index].type_name()
+                ),
+            )
+        })
     };
     let integer_argument =
         |index: usize| -> Result<i64, Diagnostic> { arguments[index].as_integer(expression) };
 
+    let mut should_stop = || {
+        if *stopped || io.should_stop() {
+            *stopped = true;
+            true
+        } else {
+            false
+        }
+    };
     let value = match function_name.as_str() {
-        "numero_caracteres" => {
-            let count = i64::try_from(string_argument(0)?.encode_utf16().count())
-                .map_err(|_| runtime_error(expression, "texto excede o limite de caracteres"))?;
-            Value::Integer(count)
-        }
-        "caixa_alta" => Value::String(transform_case(
+        "numero_caracteres" => Value::Integer(
+            i64::try_from(string_argument(0)?.len())
+                .map_err(|_| runtime_error(expression, "texto excede o limite de caracteres"))?,
+        ),
+        "caixa_alta" | "caixa_baixa" => Value::from_units(transform_case_units(
             &string_argument(0)?,
-            true,
+            function_name == "caixa_alta",
             max_string_bytes,
             expression,
         )?),
-        "caixa_baixa" => Value::String(transform_case(
+        "substituir" => Value::from_units(replace_units_bounded(
             &string_argument(0)?,
-            false,
+            &string_argument(1)?,
+            &string_argument(2)?,
             max_string_bytes,
             expression,
+            &mut should_stop,
         )?),
-        "substituir" => {
-            let source = string_argument(0)?;
-            let search = string_argument(1)?;
-            let replacement = string_argument(2)?;
-            Value::String(replace_all_bounded(
-                &source,
-                &search,
-                &replacement,
-                max_string_bytes,
-                expression,
-            )?)
-        }
         "preencher_a_esquerda" => {
-            let character = match &arguments[0] {
-                Value::Character(value) => *value,
-                value => {
-                    return Err(runtime_error(
-                        expression,
-                        format!("esperado um caracter, recebido {}", value.type_name()),
-                    ));
-                }
-            };
-            let source = string_argument(2)?;
-            let width = integer_argument(1)?;
-            let source_units = source.encode_utf16().count();
-            if width <= source_units as i64 {
-                return Ok(Some(Value::String(source)));
-            }
-            let width = usize::try_from(width)
-                .map_err(|_| runtime_error(expression, "tamanho de texto fora do limite"))?;
-            let padding = width.saturating_sub(source_units);
-            let padding_bytes = padding
-                .checked_mul(character.len_utf8())
-                .ok_or_else(|| runtime_error(expression, "texto excede o limite permitido"))?;
-            let total_bytes = padding_bytes
-                .checked_add(source.len())
-                .ok_or_else(|| runtime_error(expression, "texto excede o limite permitido"))?;
-            if total_bytes > max_string_bytes {
+            if !matches!(arguments[0], Value::Character(_) | Value::Utf16Character(_)) {
                 return Err(runtime_error(
                     expression,
-                    format!("texto excede o limite de {max_string_bytes} bytes"),
+                    format!(
+                        "esperado um caracter, recebido {}",
+                        arguments[0].type_name()
+                    ),
                 ));
             }
-            let mut padded = String::with_capacity(total_bytes);
-            for _ in 0..padding {
-                padded.push(character);
+            let character = string_argument(0)?;
+            let source = string_argument(2)?;
+            let width = integer_argument(1)?;
+            if width <= source.len() as i64 {
+                return Ok(Some(Value::from_units(source)));
             }
-            padded.push_str(&source);
-            Value::String(padded)
+            let padding = usize::try_from(width)
+                .map_err(|_| runtime_error(expression, "tamanho de texto fora do limite"))?
+                .saturating_sub(source.len());
+            let units = padding
+                .checked_mul(character.len())
+                .and_then(|size| size.checked_add(source.len()))
+                .filter(|size| *size <= max_string_bytes)
+                .ok_or_else(|| {
+                    runtime_error(
+                        expression,
+                        format!("texto excede o limite de {max_string_bytes} bytes"),
+                    )
+                })?;
+            let mut padded = Vec::with_capacity(units);
+            for _ in 0..padding {
+                padded.extend_from_slice(&character);
+            }
+            padded.extend(source);
+            check_units_size(&padded, max_string_bytes, expression)?;
+            Value::from_units(padded)
         }
         "obter_caracter" => {
             let source = string_argument(0)?;
             let index = usize::try_from(integer_argument(1)?)
                 .map_err(|_| runtime_error(expression, "índice de texto negativo"))?;
-            let unit = source
-                .encode_utf16()
-                .nth(index)
+            let unit = *source
+                .get(index)
                 .ok_or_else(|| runtime_error(expression, "índice de texto fora do limite"))?;
-            let character = char::from_u32(u32::from(unit)).ok_or_else(|| {
-                runtime_error(
-                    expression,
-                    "um surrogate UTF-16 isolado não pode ser representado",
-                )
-            })?;
-            Value::Character(character)
+            Value::from_unit(unit)
         }
         "posicao_texto" => {
             let search = string_argument(0)?;
             let source = string_argument(1)?;
             let start = integer_argument(2)?;
-            let position = utf16_index_of(&source, &search, start)
-                .map(|position| position as i32 as i64)
-                .unwrap_or(-1);
-            Value::Integer(position)
+            if should_stop() {
+                return Err(runtime_error(expression, "execução interrompida"));
+            }
+            Value::Integer(
+                utf16_index_of(&source, &search, start, &mut should_stop)
+                    .map_err(|_| runtime_error(expression, "execução interrompida"))?
+                    .map(|position| position as i32 as i64)
+                    .unwrap_or(-1),
+            )
         }
         "extrair_subtexto" => {
             let source = string_argument(0)?;
@@ -132,21 +129,49 @@ pub(in crate::interpreter) fn call_text_builtin(
                 .map_err(|_| runtime_error(expression, "posição inicial negativa"))?;
             let end = usize::try_from(integer_argument(2)?)
                 .map_err(|_| runtime_error(expression, "posição final negativa"))?;
-            let units: Vec<u16> = source.encode_utf16().collect();
-            let character_count = units.len();
-            if start > end || end > character_count {
-                return Err(runtime_error(
-                    expression,
-                    "intervalo de texto fora do limite",
-                ));
-            }
-            let substring = String::from_utf16(&units[start..end])
-                .map_err(|_| runtime_error(expression, "o intervalo divide um caractere UTF-16"))?;
-            Value::String(substring)
+            let slice = source
+                .get(start..end)
+                .ok_or_else(|| runtime_error(expression, "intervalo de texto fora do limite"))?;
+            Value::from_units(slice.to_vec())
         }
         _ => unreachable!("validated text library function"),
     };
     Ok(Some(value))
+}
+
+fn check_units_size(units: &[u16], max: usize, expression: &Expression) -> Result<(), Diagnostic> {
+    if crate::utf16_byte_len(units) > max {
+        Err(runtime_error(
+            expression,
+            format!("texto excede o limite de {max} bytes"),
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn transform_case_units(
+    source: &[u16],
+    uppercase: bool,
+    max: usize,
+    expression: &Expression,
+) -> Result<Vec<u16>, Diagnostic> {
+    let mut output = Vec::new();
+    let mut segment = String::new();
+    for character in char::decode_utf16(source.iter().copied()) {
+        match character {
+            Ok(character) => segment.push(character),
+            Err(error) => {
+                let transformed = transform_case(&segment, uppercase, max, expression)?;
+                output.extend(transformed.encode_utf16());
+                output.push(error.unpaired_surrogate());
+                segment.clear();
+            }
+        }
+    }
+    output.extend(transform_case(&segment, uppercase, max, expression)?.encode_utf16());
+    check_units_size(&output, max, expression)?;
+    Ok(output)
 }
 
 fn transform_case(
@@ -663,17 +688,104 @@ fn is_case_ignorable(character: char) -> bool {
         .is_some_and(|&(start, end)| start <= codepoint && codepoint <= end)
 }
 
-fn utf16_index_of(source: &str, search: &str, start: i64) -> Option<usize> {
-    let source: Vec<u16> = source.encode_utf16().collect();
-    let search: Vec<u16> = search.encode_utf16().collect();
-    let start = usize::try_from(start.max(0)).ok()?.min(source.len());
+fn utf16_index_of(
+    source: &[u16],
+    search: &[u16],
+    start: i64,
+    should_stop: &mut dyn FnMut() -> bool,
+) -> Result<Option<usize>, ()> {
+    let start = usize::try_from(start.max(0))
+        .unwrap_or(usize::MAX)
+        .min(source.len());
     if search.is_empty() {
-        return Some(start);
+        return Ok(Some(start));
     }
-    source[start..]
-        .windows(search.len())
-        .position(|window| window == search)
-        .map(|offset| start + offset)
+    if search.len() > source.len() - start {
+        return Ok(None);
+    }
+    // Prefix lengths keep repeated prefixes linear in the number of units.
+    let mut prefix = vec![0; search.len()];
+    let mut matched = 0;
+    for index in 1..search.len() {
+        if index % 4096 == 0 && should_stop() {
+            return Err(());
+        }
+        while matched > 0 && search[index] != search[matched] {
+            matched = prefix[matched - 1];
+        }
+        if search[index] == search[matched] {
+            matched += 1;
+        }
+        prefix[index] = matched;
+    }
+    matched = 0;
+    for (offset, unit) in source[start..].iter().enumerate() {
+        if offset != 0 && offset % 4096 == 0 && should_stop() {
+            return Err(());
+        }
+        while matched > 0 && *unit != search[matched] {
+            matched = prefix[matched - 1];
+        }
+        if *unit == search[matched] {
+            matched += 1;
+            if matched == search.len() {
+                return Ok(Some(start + offset + 1 - matched));
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn replace_units_bounded(
+    source: &[u16],
+    search: &[u16],
+    replacement: &[u16],
+    max: usize,
+    expression: &Expression,
+    should_stop: &mut dyn FnMut() -> bool,
+) -> Result<Vec<u16>, Diagnostic> {
+    let mut output = Vec::new();
+    let mut append = |units: &[u16]| -> Result<(), Diagnostic> {
+        if output
+            .len()
+            .checked_add(units.len())
+            .is_none_or(|size| size > max)
+        {
+            return Err(runtime_error(
+                expression,
+                format!("texto excede o limite de {max} bytes"),
+            ));
+        }
+        output.extend_from_slice(units);
+        Ok(())
+    };
+    if search.is_empty() {
+        append(replacement)?;
+        for (index, unit) in source.iter().enumerate() {
+            if index % 4096 == 0 && should_stop() {
+                return Err(runtime_error(expression, "execução interrompida"));
+            }
+            append(std::slice::from_ref(unit))?;
+            append(replacement)?;
+        }
+    } else {
+        let mut start = 0;
+        let mut matches = 0_usize;
+        while let Some(position) = utf16_index_of(source, search, start as i64, should_stop)
+            .map_err(|_| runtime_error(expression, "execução interrompida"))?
+        {
+            if matches % 4096 == 0 && should_stop() {
+                return Err(runtime_error(expression, "execução interrompida"));
+            }
+            matches += 1;
+            append(&source[start..position])?;
+            append(replacement)?;
+            start = position + search.len();
+        }
+        append(&source[start..])?;
+    }
+    check_units_size(&output, max, expression)?;
+    Ok(output)
 }
 
 fn push_bounded_char(
@@ -685,7 +797,12 @@ fn push_bounded_char(
     let next_size = output
         .len()
         .checked_add(character.len_utf8())
-        .ok_or_else(|| runtime_error(expression, "texto excede o limite permitido"))?;
+        .ok_or_else(|| {
+            runtime_error(
+                expression,
+                format!("texto excede o limite de {max_string_bytes} bytes"),
+            )
+        })?;
     if next_size > max_string_bytes {
         return Err(runtime_error(
             expression,
@@ -694,77 +811,4 @@ fn push_bounded_char(
     }
     output.push(character);
     Ok(())
-}
-
-fn replace_all_bounded(
-    source: &str,
-    search: &str,
-    replacement: &str,
-    max_string_bytes: usize,
-    expression: &Expression,
-) -> Result<String, Diagnostic> {
-    if search.is_empty() {
-        if replacement.is_empty() {
-            if source.len() > max_string_bytes {
-                return Err(runtime_error(
-                    expression,
-                    format!("texto excede o limite de {max_string_bytes} bytes"),
-                ));
-            }
-            return Ok(source.to_owned());
-        }
-        let source_units = source.encode_utf16().count();
-        if source_units != source.chars().count() {
-            return Err(runtime_error(
-                expression,
-                "a substituição separaria unidades surrogate UTF-16",
-            ));
-        }
-        let occurrences = source_units
-            .checked_add(1)
-            .ok_or_else(|| runtime_error(expression, "texto excede o limite permitido"))?;
-        let output_bytes = source
-            .len()
-            .checked_add(
-                replacement
-                    .len()
-                    .checked_mul(occurrences)
-                    .ok_or_else(|| runtime_error(expression, "texto excede o limite permitido"))?,
-            )
-            .ok_or_else(|| runtime_error(expression, "texto excede o limite permitido"))?;
-        if output_bytes > max_string_bytes {
-            return Err(runtime_error(
-                expression,
-                format!("texto excede o limite de {max_string_bytes} bytes"),
-            ));
-        }
-        let mut output = String::with_capacity(output_bytes);
-        output.push_str(replacement);
-        for character in source.chars() {
-            output.push(character);
-            output.push_str(replacement);
-        }
-        return Ok(output);
-    }
-    let occurrences = source.match_indices(search).count();
-    let removed_bytes = search
-        .len()
-        .checked_mul(occurrences)
-        .ok_or_else(|| runtime_error(expression, "texto excede o limite permitido"))?;
-    let added_bytes = replacement
-        .len()
-        .checked_mul(occurrences)
-        .ok_or_else(|| runtime_error(expression, "texto excede o limite permitido"))?;
-    let output_bytes = source
-        .len()
-        .checked_sub(removed_bytes)
-        .and_then(|remaining| remaining.checked_add(added_bytes))
-        .ok_or_else(|| runtime_error(expression, "texto excede o limite permitido"))?;
-    if output_bytes > max_string_bytes {
-        return Err(runtime_error(
-            expression,
-            format!("texto excede o limite de {max_string_bytes} bytes"),
-        ));
-    }
-    Ok(source.replace(search, replacement))
 }

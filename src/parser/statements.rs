@@ -19,7 +19,7 @@ impl Parser {
         }
         if self.matches_word("enquanto") {
             let condition = self.condition()?;
-            let body = self.block_or_statement()?;
+            let body = self.block_or_statement(false)?;
             return Ok(Statement {
                 kind: StatementKind::While {
                     condition,
@@ -30,7 +30,7 @@ impl Parser {
             });
         }
         if self.matches_word("faca") {
-            let body = self.block_or_statement()?;
+            let body = self.block_or_statement(false)?;
             self.skip_newlines();
             self.consume_word("enquanto", "esperado 'enquanto' após o bloco 'faca'")?;
             let condition = self.condition()?;
@@ -82,12 +82,16 @@ impl Parser {
         })
     }
 
-    pub(super) fn block_statement(&mut self, token: Token) -> Result<Statement, Vec<Diagnostic>> {
+    pub(super) fn block_statement(
+        &mut self,
+        token: Token,
+        allow_debug_close: bool,
+    ) -> Result<Statement, Vec<Diagnostic>> {
         let mut statements = Vec::new();
         while !self.check(&TokenKind::RightBrace) && !self.is_at_end() {
             statements.push(self.statement()?);
         }
-        self.consume(TokenKind::RightBrace, "esperado '}' para fechar o bloco")?;
+        self.consume_debug_brace("esperado '}' para fechar o bloco", allow_debug_close)?;
         Ok(Statement {
             kind: StatementKind::Block(statements),
             line: token.line,
@@ -97,7 +101,7 @@ impl Parser {
 
     fn if_statement(&mut self, token: Token) -> Result<Statement, Vec<Diagnostic>> {
         let condition = self.condition()?;
-        let then_branch = self.block_or_statement()?;
+        let then_branch = self.block_or_statement(true)?;
         let separator_position = self.current;
         self.skip_newlines();
         let else_branch = if self.matches_word("senao") {
@@ -106,7 +110,7 @@ impl Parser {
                 self.current -= 1;
                 Some(Box::new(self.statement()?))
             } else {
-                Some(Box::new(self.block_or_statement()?))
+                Some(Box::new(self.block_or_statement(true)?))
             }
         } else {
             self.current = separator_position;
@@ -168,7 +172,7 @@ impl Parser {
             TokenKind::RightParen,
             "esperado ')' após o cabeçalho do 'para'",
         )?;
-        let body = self.block_or_statement()?;
+        let body = self.block_or_statement(false)?;
         Ok(Statement {
             kind: StatementKind::For {
                 initializer,
@@ -264,11 +268,14 @@ impl Parser {
         Ok(expression)
     }
 
-    fn block_or_statement(&mut self) -> Result<Statement, Vec<Diagnostic>> {
+    fn block_or_statement(
+        &mut self,
+        allow_debug_close: bool,
+    ) -> Result<Statement, Vec<Diagnostic>> {
         self.skip_newlines();
         let token = self.peek().clone();
         if self.matches(&TokenKind::LeftBrace) {
-            self.block_statement(token)
+            self.block_statement(token, allow_debug_close)
         } else {
             self.statement()
         }

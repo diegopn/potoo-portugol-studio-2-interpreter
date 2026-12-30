@@ -4,7 +4,7 @@
 
 Implements Portugol Studio 2 parsing and semantic checks, then executes with a large host-service surface for graphics, files, audio, input, calendar and web operations. This document describes the current local implementation and the boundaries future changes should preserve. The interpreter remains an independent Rust crate; IDE adapters and cross-interpreter orchestration belong outside this repository.
 
-- Package: `potoo-portugol-interpreter` `0.3.0`
+- Package: `potoo-portugol-interpreter` `0.4.0`
 - License: `GPL-3.0-or-later`
 - Repository: https://github.com/diegopn/potoo-portugol-studio-2-interpreter
 - Executable target(s):
@@ -85,6 +85,12 @@ The paths below are the current Rust source inventory. Responsibility is grouped
 
 The library surface and its host traits are defined in `src/lib.rs` and the modules it re-exports. Prefer the existing parse/check/execute entry points and host abstractions when embedding the interpreter. Host implementations may provide input, output, files, graphics, time, randomness, modules or other services only where the current API exposes them. Avoid global process state and keep host effects observable and testable.
 
+The runtime checks `should_stop` at statement and loop boundaries. Debug callbacks precede statement execution and expose the current scope. A stop inside a function call unwinds the surrounding expression without evaluating its remaining effects; execution ends successfully. Graphics arguments retain their numeric host types for validation by the host.
+
+## UTF-16 source literals
+
+The lexer preserves isolated UTF-16 units in Unicode escapes such as \uD800. Valid pairs become ordinary text, while isolated units use the existing UTF-16 runtime values. Character escapes can also carry a single isolated unit. Malformed hexadecimal escapes remain lexical errors. The official lexer permits four-digit Unicode escapes. Runtime behavior for isolated source escapes has not been independently confirmed against the original environment.
+
 ## Diagnostics and failure behavior
 
 - Syntax and analysis errors should identify the relevant source span or location where the current model supports it.
@@ -121,3 +127,9 @@ Use unit tests for local helpers and integration tests for language-visible beha
 - Keep parser, analyzer, runtime and CLI responsibilities distinct.
 - Keep the crate independently buildable with its declared dependencies; do not add a dependency for work already handled by the standard library without measured need.
 - Keep resource-heavy or nondeterministic host effects behind explicit interfaces and keep tests deterministic.
+
+## Signed operands after binary operators
+
+Potoo requires parentheses around a unary sign immediately following a binary expression operator. For example, use `3 + (-2)` in place of `3 + -2`. A sign at the start of an expression, including an assignment value or a function argument, remains valid where the language supports it. Languages without expression grouping can use a separate variable for the signed value.
+
+This is a Potoo policy where the original reference permits the unparenthesized form. Each interpreter owns its validation and diagnostic.

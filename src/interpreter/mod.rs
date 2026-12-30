@@ -9,7 +9,7 @@ use std::{
 
 use crate::{
     ControlAction, Diagnostic, DiagnosticKind, ExecutionOptions, ExecutionPoint, HostValue,
-    HttpRequest, RuntimeIo, SourceLocation, VariableSnapshot,
+    HttpRequest, RuntimeIo, SourceLocation, Utf16HostValue, VariableSnapshot,
     ast::{
         AssignmentOperator, BinaryOperator, Expression, ExpressionKind, Function, Library,
         PostfixOperator, Program, Statement, StatementKind, Type, UnaryOperator, Variable,

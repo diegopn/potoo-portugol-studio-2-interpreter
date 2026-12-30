@@ -386,44 +386,8 @@ pub(super) fn is_java_decimal_literal(text: &str) -> bool {
     count > 0
 }
 
-pub(super) fn java_double_to_string(value: f64) -> String {
-    if value.is_nan() {
-        return "NaN".to_owned();
-    }
-    if value == f64::INFINITY {
-        return "Infinity".to_owned();
-    }
-    if value == f64::NEG_INFINITY {
-        return "-Infinity".to_owned();
-    }
-    if value == 0.0 {
-        return if value.is_sign_negative() {
-            "-0.0"
-        } else {
-            "0.0"
-        }
-        .to_owned();
-    }
-
-    let magnitude = value.abs();
-    let mut text = if magnitude >= 1e7 || magnitude < 1e-3 {
-        format!("{value:e}")
-    } else {
-        value.to_string()
-    };
-    if let Some((mantissa, exponent)) = text.split_once('e') {
-        let mantissa = if mantissa.contains('.') {
-            mantissa.to_owned()
-        } else {
-            format!("{mantissa}.0")
-        };
-        let exponent = exponent.parse::<i32>().unwrap_or_default();
-        text = format!("{mantissa}E{exponent}");
-    } else if !text.contains('.') {
-        text.push_str(".0");
-    }
-    text
-}
+mod decimal;
+pub(super) use decimal::java_double_to_string;
 
 pub(super) fn java_double_to_int(value: f64) -> i32 {
     if value.is_nan() {

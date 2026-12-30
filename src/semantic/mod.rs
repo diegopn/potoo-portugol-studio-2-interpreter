@@ -46,6 +46,42 @@ pub(super) struct VariableInfo {
     pub(super) initialized: bool,
 }
 
+type Scopes = Vec<HashMap<String, VariableInfo>>;
+
+#[derive(Default)]
+struct Flow {
+    normal: bool,
+    breaks: Vec<Scopes>,
+}
+
+impl Flow {
+    fn normal() -> Self {
+        Self {
+            normal: true,
+            breaks: Vec::new(),
+        }
+    }
+    fn stopped() -> Self {
+        Self::default()
+    }
+}
+
+fn merge_scopes(base: &Scopes, paths: &[Scopes]) -> Scopes {
+    let mut merged = base.clone();
+    if !paths.is_empty() {
+        for (index, scope) in merged.iter_mut().enumerate() {
+            for (name, variable) in scope {
+                variable.initialized = paths.iter().all(|path| {
+                    path.get(index)
+                        .and_then(|scope| scope.get(name))
+                        .is_some_and(|variable| variable.initialized)
+                });
+            }
+        }
+    }
+    merged
+}
+
 pub(super) struct Analyzer<'a> {
     pub(super) program: &'a Program,
     pub(super) functions: HashMap<&'a str, Vec<&'a Function>>,
@@ -87,24 +123,9 @@ impl<'a> Analyzer<'a> {
     }
 
     fn analyze(mut self) -> Result<(), Vec<Diagnostic>> {
-        let supported_libraries = [
-            "Arquivos",
-            "Calendario",
-            "Graficos",
-            "Internet",
-            "Matematica",
-            "Mouse",
-            "Objetos",
-            "ServicosWeb",
-            "Sons",
-            "Teclado",
-            "Texto",
-            "Tipos",
-            "Util",
-        ];
         let mut library_symbols = HashSet::new();
         for library in &self.program.libraries {
-            if !supported_libraries.contains(&library.name.as_str()) {
+            if !crate::catalog::LIBRARIES.contains(&library.name.as_str()) {
                 return Err(vec![self.error_at(
                     DiagnosticKind::Type,
                     format!("biblioteca '{}' não encontrada", library.name),
@@ -131,12 +152,24 @@ impl<'a> Analyzer<'a> {
                 )]);
             }
         }
-        if !self.functions.contains_key("inicio") {
+        if !self.functions.contains_key(crate::ENTRY_POINT) {
             return Err(vec![self.error_at(
                 DiagnosticKind::Type,
                 "função 'inicio' não encontrada",
                 1,
                 1,
+            )]);
+        }
+        if !self.functions[crate::ENTRY_POINT]
+            .iter()
+            .any(|function| function.parameters.is_empty())
+        {
+            let function = self.functions[crate::ENTRY_POINT][0];
+            return Err(vec![self.error_at(
+                DiagnosticKind::Type,
+                "a execução exige uma função 'inicio' sem parâmetros",
+                function.line,
+                function.column,
             )]);
         }
         self.check_function_signatures()?;
@@ -237,7 +270,9 @@ impl<'a> Analyzer<'a> {
         self.scopes.pop();
         self.return_type = old_return_type;
         self.in_function = old_in_function;
-        if function.return_type.is_some() && !always_returns {
+        if function.return_type.is_some()
+            && (always_returns.normal || !always_returns.breaks.is_empty())
+        {
             return Err(vec![self.error_at(
                 DiagnosticKind::Type,
                 format!(
@@ -263,3 +298,23 @@ mod types;
 
 use builtins::*;
 use helpers::*;
+
+#[cfg(test)]
+mod catalog_tests {
+    use super::*;
+
+    #[test]
+    fn catalog_members_are_supported_by_semantic_analysis() {
+        let program = crate::parse("programa { funcao inicio() {} }").unwrap();
+        let analyzer = Analyzer::new(&program);
+        for &library in crate::catalog::LIBRARIES {
+            for &member in crate::catalog::library_members(library) {
+                assert!(
+                    builtin_signature(library, member).is_some()
+                        || analyzer.constant_type(library, member).is_some(),
+                    "{library}.{member}"
+                );
+            }
+        }
+    }
+}

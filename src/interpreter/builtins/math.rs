@@ -34,24 +34,37 @@ pub(in crate::interpreter) fn call_math_builtin(
             let places = arguments[1].as_integer(expression)?.max(0);
             let places = i32::try_from(places).unwrap_or(i32::MAX);
             let factor = 10_f64.powi(places);
-            java_double_to_long((first * factor + 0.5).floor()) as f64 / factor
+            let scaled = first * factor;
+            let floor = scaled.floor();
+            let rounded = if scaled - floor >= 0.5 {
+                floor + 1.0
+            } else {
+                floor
+            };
+            java_double_to_long(rounded) as f64 / factor
         }
-        "logaritmo" => {
-            if first <= 0.0 || second <= 0.0 || second == 1.0 {
-                return Err(runtime_error(
-                    expression,
-                    "argumentos inválidos para logaritmo",
-                ));
-            }
-            first.log(second)
-        }
+        "logaritmo" => first.log(second),
         "seno" => first.sin(),
         "cosseno" => first.cos(),
         "tangente" => first.tan(),
         "valor_absoluto" => first.abs(),
         "maior_numero" if first.is_nan() || second.is_nan() => f64::NAN,
+        "maior_numero" if first == 0.0 && second == 0.0 => {
+            if first.is_sign_positive() || second.is_sign_positive() {
+                0.0
+            } else {
+                -0.0
+            }
+        }
         "maior_numero" => first.max(second),
         "menor_numero" if first.is_nan() || second.is_nan() => f64::NAN,
+        "menor_numero" if first == 0.0 && second == 0.0 => {
+            if first.is_sign_negative() || second.is_sign_negative() {
+                -0.0
+            } else {
+                0.0
+            }
+        }
         "menor_numero" => first.min(second),
         _ => unreachable!(),
     };

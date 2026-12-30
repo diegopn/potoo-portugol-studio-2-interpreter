@@ -48,7 +48,7 @@ impl Parser {
         if !self.matches(&TokenKind::LeftBrace) {
             return Err(self.error("o corpo da função deve ser delimitado por chaves"));
         }
-        let body = self.block_statement(body_token)?;
+        let body = self.block_statement(body_token, name == crate::ENTRY_POINT)?;
         Ok(Function {
             name,
             return_type,

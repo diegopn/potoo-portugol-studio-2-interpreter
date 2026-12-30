@@ -41,9 +41,7 @@ impl<'a> Interpreter<'a> {
             ),
             "caracter_tecla" => {
                 let key = arguments[0].as_integer(expression)? as u16;
-                Value::Character(char::from_u32(u32::from(key)).ok_or_else(|| {
-                    runtime_error(expression, "surrogate UTF-16 não pode ser representado")
-                })?)
+                Value::from_unit(key)
             }
             _ => unreachable!("validated Teclado function"),
         };

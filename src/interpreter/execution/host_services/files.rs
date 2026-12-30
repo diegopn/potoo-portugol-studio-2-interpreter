@@ -24,16 +24,7 @@ impl<'a> Interpreter<'a> {
                 format!("a função 'Arquivos.{name}' espera {arity} argumento(s)"),
             ));
         }
-        let text_argument = |index: usize| -> Result<String, Diagnostic> {
-            match &arguments[index] {
-                Value::String(value) => Ok(value.clone()),
-                Value::Character(value) => Ok(value.to_string()),
-                value => Err(runtime_error(
-                    expression,
-                    format!("esperado um texto, recebido {}", value.type_name()),
-                )),
-            }
-        };
+        let text_argument = |index: usize| arguments[index].text_utf8(expression);
         let handle_argument = |index: usize| arguments[index].as_integer(expression);
         let host_error = |message: String| {
             runtime_error(expression, format!("falha em 'Arquivos.{name}': {message}"))
@@ -65,15 +56,17 @@ impl<'a> Interpreter<'a> {
                     .portugol_file_is_eof(handle_argument(0)?)
                     .map_err(host_error)?,
             ),
-            "ler_linha" => Value::String(
+            "ler_linha" => Value::from_units(
                 self.io
-                    .portugol_file_read_line(handle_argument(0)?)
+                    .portugol_file_read_line_utf16(handle_argument(0)?)
                     .map_err(host_error)?,
             ),
             "escrever_linha" => {
-                let line = text_argument(0)?;
+                let line = arguments[0]
+                    .text_units()
+                    .ok_or_else(|| runtime_error(expression, "esperado um texto"))?;
                 self.io
-                    .portugol_file_write_line(handle_argument(1)?, &line)
+                    .portugol_file_write_line_utf16(handle_argument(1)?, &line)
                     .map_err(host_error)?;
                 Value::Null
             }

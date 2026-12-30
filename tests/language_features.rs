@@ -5,6 +5,28 @@ use potoo_portugol_interpreter::{
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
+#[test]
+fn graphics_opacity_preserves_numeric_values_for_the_host() {
+    let source = r#"programa {
+      inclua biblioteca Graficos --> g
+      funcao inicio() {
+        g.definir_opacidade(0.0)
+        g.definir_opacidade(128.0)
+        g.definir_opacidade(255.0)
+        g.definir_opacidade(-1.0)
+        g.definir_opacidade(0.5)
+        g.definir_opacidade(256.0)
+      }
+    }"#;
+    let mut io = TestIo::default();
+    execute(source, &mut io).unwrap();
+    let expected = [0.0, 128.0, 255.0, -1.0, 0.5, 256.0]
+        .into_iter()
+        .map(|value| ("definir_opacidade".to_owned(), vec![HostValue::Real(value)]))
+        .collect::<Vec<_>>();
+    assert_eq!(io.graphics_calls, expected);
+}
+
 #[derive(Default)]
 struct TestIo {
     input: Vec<String>,
@@ -1012,15 +1034,11 @@ fn decodes_unicode_octal_and_control_character_escapes() {
 }
 
 #[test]
-fn rejects_unicode_escapes_that_are_not_valid_scalar_values() {
-    let mut io = TestIo::default();
-    let error = execute(
-        r#"programa { funcao inicio() { escreva("\uD800") } }"#,
-        &mut io,
-    )
-    .expect_err("unpaired UTF-16 surrogate cannot be represented as a Portugol character");
-
-    assert_eq!(error[0].kind, DiagnosticKind::Lexical);
+fn default_output_replaces_unpaired_utf16_units() {
+    assert_eq!(
+        run(r#"programa { funcao inicio() { escreva("\uD800") } }"#),
+        "�"
+    );
 }
 
 #[test]
@@ -1327,16 +1345,50 @@ fn supports_hexadecimal_bitwise_and_shift_operators() {
 }
 
 #[test]
-fn compares_text_and_character_values() {
+fn compares_character_values_and_tests_string_equality() {
     let source = r#"programa {
+  inclua biblioteca Texto
   funcao inicio() {
     caracter letra = 'a'
-    se (letra < 'z' e "ana" < "bia") {
-      escreva("certo")
-    }
+    caracter alto = Texto.obter_caracter("😀", 0)
+    caracter bmp = '\uE000'
+    caracter suplementar = '😀'
+    escreva(letra < 'z', "|", alto < bmp, "|", bmp > alto, "|", alto <= alto, "|", bmp >= bmp)
+    escreva("|", suplementar < bmp, "|", bmp > suplementar)
+    escreva("|", "ana" == "ana", "|", "ana" != "bia")
   }
 }"#;
-    assert_eq!(run(source), "certo");
+    assert_eq!(
+        run(source),
+        "verdadeiro|verdadeiro|verdadeiro|verdadeiro|verdadeiro|verdadeiro|verdadeiro|verdadeiro|verdadeiro"
+    );
+}
+
+#[test]
+fn rejects_ordered_string_comparisons() {
+    for operator in ["<", "<=", ">", ">="] {
+        for operands in [
+            ("a", "b"),
+            (r#""ana""#, "b"),
+            ("vetor[0]", r#""bia""#),
+            (r#""😀""#, r#""\uE000""#),
+            (r#""\uE000""#, r#""😀""#),
+        ] {
+            let source = format!(
+                r#"programa {{
+  funcao inicio() {{
+    cadeia a = "ana", b = "bia", vetor[1] = {{"ana"}}
+    escreva({} {operator} {})
+  }}
+}}"#,
+                operands.0, operands.1
+            );
+            let mut io = TestIo::default();
+            let errors = execute(&source, &mut io).expect_err(&source);
+            assert_eq!(errors[0].kind, DiagnosticKind::Type, "{errors:?}");
+            assert!(io.output.is_empty());
+        }
+    }
 }
 
 #[test]

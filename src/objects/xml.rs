@@ -2,23 +2,29 @@ use std::{cell::RefCell, rc::Rc};
 
 use indexmap::IndexMap;
 
-use super::PropertyValue;
+use super::{ObjectParseError, PropertyValue};
 
 pub(super) fn parse_xml_object(
     xml: &str,
     maximum_values: usize,
-) -> Result<IndexMap<String, PropertyValue>, ()> {
+) -> Result<IndexMap<Vec<u16>, PropertyValue>, ObjectParseError> {
     let mut parser = XmlParser {
         source: xml,
         position: 0,
         values_seen: 0,
         maximum_values,
     };
-    parser.skip_misc()?;
-    let (_, value) = parser.parse_element(0)?;
-    parser.skip_misc()?;
+    parser.skip_misc().map_err(|_| ObjectParseError::Invalid)?;
+    let (_, value) = parser.parse_element(0).map_err(|_| {
+        if parser.values_seen > parser.maximum_values {
+            ObjectParseError::Limit
+        } else {
+            ObjectParseError::Invalid
+        }
+    })?;
+    parser.skip_misc().map_err(|_| ObjectParseError::Invalid)?;
     if parser.position != xml.len() {
-        return Err(());
+        return Err(ObjectParseError::Invalid);
     }
     match value {
         PropertyValue::Object(object) => Ok(object.borrow().clone()),
@@ -35,7 +41,7 @@ struct XmlParser<'a> {
 }
 
 impl XmlParser<'_> {
-    fn parse_element(&mut self, depth: usize) -> Result<(String, PropertyValue), ()> {
+    fn parse_element(&mut self, depth: usize) -> Result<(Vec<u16>, PropertyValue), ()> {
         if depth > 128 {
             return Err(());
         }
@@ -45,7 +51,7 @@ impl XmlParser<'_> {
         }
         self.consume_byte(b'<')?;
         let qualified_name = self.read_name()?;
-        let name = local_xml_name(&qualified_name).to_owned();
+        let name = local_xml_name(&qualified_name).encode_utf16().collect();
         let (attributes, self_closing) = self.read_attributes()?;
         let mut children = attributes;
         if self_closing {
@@ -98,7 +104,7 @@ impl XmlParser<'_> {
             PropertyValue::String(text.trim().to_owned())
         } else {
             if !text.trim().is_empty() {
-                children.insert(String::new(), PropertyValue::String(text.trim().to_owned()));
+                children.insert(Vec::new(), PropertyValue::String(text.trim().to_owned()));
             }
             PropertyValue::Object(Rc::new(RefCell::new(children)))
         };
@@ -118,7 +124,7 @@ impl XmlParser<'_> {
         }
     }
 
-    fn read_attributes(&mut self) -> Result<(IndexMap<String, PropertyValue>, bool), ()> {
+    fn read_attributes(&mut self) -> Result<(IndexMap<Vec<u16>, PropertyValue>, bool), ()> {
         let mut attributes = IndexMap::new();
         loop {
             self.skip_whitespace();
@@ -153,7 +159,7 @@ impl XmlParser<'_> {
                             return Err(());
                         }
                         attributes.insert(
-                            local_xml_name(&name).to_owned(),
+                            local_xml_name(&name).encode_utf16().collect(),
                             PropertyValue::String(value),
                         );
                     }

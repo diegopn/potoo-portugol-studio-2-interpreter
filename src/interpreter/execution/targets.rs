@@ -12,6 +12,7 @@ impl<'a> Interpreter<'a> {
                 "'leia' precisa receber ao menos uma variável",
             ));
         }
+        let mut targets = Vec::with_capacity(arguments.len());
         for source_target in arguments {
             let target = self.prepare_target(source_target)?;
             if target.is_constant {
@@ -26,14 +27,26 @@ impl<'a> Interpreter<'a> {
                     "'leia' precisa receber uma variável simples",
                 ));
             }
+            targets.push(target);
+        }
+        for (source_target, target) in arguments.iter().zip(targets) {
             let ty = target.ty;
-            let text = self.io.read_line().map_err(|message| {
+            let units = self.io.read_line_utf16().map_err(|message| {
                 runtime_error(
                     source_target,
                     format!("não foi possível ler a entrada: {message}"),
                 )
             })?;
-            let value = parse_input(&text, ty, source_target)?;
+            let value = match ty {
+                Type::String => Value::from_units(units),
+                Type::Character if units.len() == 1 => Value::from_unit(units[0]),
+                _ => {
+                    let text = String::from_utf16(&units).map_err(|_| {
+                        runtime_error(source_target, "entrada contém unidades UTF-16 isoladas")
+                    })?;
+                    parse_input(&text, ty, source_target)?
+                }
+            };
             self.store_target(&target, value, source_target)?;
         }
         Ok(())

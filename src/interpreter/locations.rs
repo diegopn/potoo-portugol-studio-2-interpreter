@@ -48,8 +48,8 @@ pub(super) fn value_type(value: &Value) -> Option<Type> {
         Value::Integer(_) => Some(Type::Integer),
         Value::Real(_) => Some(Type::Real),
         Value::Logical(_) => Some(Type::Logical),
-        Value::Character(_) => Some(Type::Character),
-        Value::String(_) => Some(Type::String),
+        Value::Character(_) | Value::Utf16Character(_) => Some(Type::Character),
+        Value::String(_) | Value::Utf16String(_) => Some(Type::String),
         Value::Array(_) | Value::Null => None,
     }
 }
@@ -119,6 +119,8 @@ pub(super) fn property_value_from_runtime(value: &Value) -> PropertyValue {
         Value::Logical(value) => PropertyValue::Logical(*value),
         Value::Character(value) => PropertyValue::Character(*value),
         Value::String(value) => PropertyValue::String(value.clone()),
+        Value::Utf16Character(value) => PropertyValue::Utf16Character(*value),
+        Value::Utf16String(value) => PropertyValue::Utf16String(value.clone()),
         Value::Array(values) => PropertyValue::Array(
             values
                 .borrow()

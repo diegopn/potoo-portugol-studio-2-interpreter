@@ -19,8 +19,12 @@ impl<'a> Analyzer<'a> {
             }
             ExpressionKind::Real(_) => Ok(ValueType::Scalar(Type::Real)),
             ExpressionKind::Logical(_) => Ok(ValueType::Scalar(Type::Logical)),
-            ExpressionKind::Character(_) => Ok(ValueType::Scalar(Type::Character)),
-            ExpressionKind::String(_) => Ok(ValueType::Scalar(Type::String)),
+            ExpressionKind::Character(_) | ExpressionKind::Utf16Character(_) => {
+                Ok(ValueType::Scalar(Type::Character))
+            }
+            ExpressionKind::String(_) | ExpressionKind::Utf16String(_) => {
+                Ok(ValueType::Scalar(Type::String))
+            }
             ExpressionKind::ArrayLiteral(values) => {
                 let Some(first) = values.first() else {
                     return Ok(ValueType::Unknown);
@@ -100,7 +104,17 @@ impl<'a> Analyzer<'a> {
                 right,
             } => {
                 let left_type = self.expression(left)?;
+                let after_left = self.scopes.clone();
                 let right_type = self.expression(right)?;
+                let always_evaluated = matches!(
+                    (&left.kind, operator),
+                    (ExpressionKind::Logical(true), BinaryOperator::And)
+                        | (ExpressionKind::Logical(false), BinaryOperator::Or)
+                );
+                if matches!(operator, BinaryOperator::And | BinaryOperator::Or) && !always_evaluated
+                {
+                    self.scopes = after_left;
+                }
                 self.binary_type(*operator, left_type, right_type, expression)
             }
             ExpressionKind::Assign {

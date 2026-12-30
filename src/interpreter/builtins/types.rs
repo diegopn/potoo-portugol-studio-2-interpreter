@@ -41,15 +41,17 @@ pub(in crate::interpreter) fn call_types_builtin(
         match &arguments[index] {
             Value::String(value) => Ok(value.clone()),
             Value::Character(value) => Ok(value.to_string()),
+            Value::Utf16Character(_) | Value::Utf16String(_) => Ok(arguments[index].to_text()),
             value => Err(runtime_error(
                 expression,
                 format!("esperado um texto, recebido {}", value.type_name()),
             )),
         }
     };
-    let character_argument = |index: usize| -> Result<char, Diagnostic> {
+    let character_argument = |index: usize| -> Result<u32, Diagnostic> {
         match arguments.get(index) {
-            Some(Value::Character(value)) => Ok(*value),
+            Some(Value::Character(value)) => Ok(*value as u32),
+            Some(Value::Utf16Character(value)) => Ok(u32::from(*value)),
             Some(value) => Err(runtime_error(
                 expression,
                 format!("esperado um caracter, recebido {}", value.type_name()),
@@ -86,21 +88,22 @@ pub(in crate::interpreter) fn call_types_builtin(
                     || strip_final_line_terminator(&text).ends_with("falso"),
             )
         }
-        "cadeia_e_caracter" => Value::Logical(text_argument(0)?.encode_utf16().count() == 1),
+        "cadeia_e_caracter" => Value::Logical(
+            arguments[0]
+                .text_units()
+                .is_some_and(|units| units.len() == 1),
+        ),
         "cadeia_para_caracter" => {
-            let text = text_argument(0)?;
-            if text.encode_utf16().count() != 1 {
+            let units = arguments[0]
+                .text_units()
+                .ok_or_else(|| runtime_error(expression, "esperado um texto"))?;
+            if units.len() != 1 {
                 return Err(runtime_error(
                     expression,
                     "a cadeia deve conter um caractere",
                 ));
             }
-            let mut characters = text.chars();
-            let character = characters
-                .next()
-                .filter(|_| characters.next().is_none())
-                .ok_or_else(|| runtime_error(expression, "surrogate UTF-16 não representável"))?;
-            Value::Character(character)
+            Value::from_unit(units[0])
         }
         "cadeia_para_inteiro" => {
             let text = text_argument(0)?;
@@ -144,29 +147,37 @@ pub(in crate::interpreter) fn call_types_builtin(
         }
         "inteiro_para_logico" => Value::Logical(integer_argument(0)? > 0),
         "inteiro_para_real" => Value::Real(integer_argument(0)? as f64),
-        "caracter_e_inteiro" => {
-            Value::Logical(is_integer_text(&character_argument(0)?.to_string(), 10))
-        }
+        "caracter_e_inteiro" => Value::Logical(
+            char::from_u32(character_argument(0)?)
+                .is_some_and(|character| is_integer_text(&character.to_string(), 10)),
+        ),
         "caracter_e_logico" => Value::Logical(matches!(
-            character_argument(0)?.to_ascii_lowercase(),
-            's' | 'n'
+            char::from_u32(character_argument(0)?).map(|c| c.to_ascii_lowercase()),
+            Some('s' | 'n')
         )),
-        "caracter_para_cadeia" => Value::String(character_argument(0)?.to_string()),
+        "caracter_para_cadeia" => Value::from_units(
+            arguments[0]
+                .text_units()
+                .ok_or_else(|| runtime_error(expression, "esperado um caracter"))?,
+        ),
         "caracter_para_inteiro" => Value::Integer(
-            java_digit(character_argument(0)?, 10)
+            char::from_u32(character_argument(0)?)
+                .and_then(|character| java_digit(character, 10))
                 .map(i64::from)
                 .ok_or_else(|| runtime_error(expression, "o caracter não é um dígito"))?,
         ),
-        "caracter_para_logico" => match character_argument(0)?.to_ascii_lowercase() {
-            's' => Value::Logical(true),
-            'n' => Value::Logical(false),
-            _ => {
-                return Err(runtime_error(
-                    expression,
-                    "use 'S' ou 'N' para o valor lógico",
-                ));
+        "caracter_para_logico" => {
+            match char::from_u32(character_argument(0)?).map(|c| c.to_ascii_lowercase()) {
+                Some('s') => Value::Logical(true),
+                Some('n') => Value::Logical(false),
+                _ => {
+                    return Err(runtime_error(
+                        expression,
+                        "use 'S' ou 'N' para o valor lógico",
+                    ));
+                }
             }
-        },
+        }
         "logico_para_cadeia" => Value::String(if logical_argument(0)? {
             "verdadeiro".to_owned()
         } else {

@@ -8,27 +8,34 @@ use potoo_portugol_interpreter::RuntimeIo;
 
 struct ConsoleIo {
     output: BufWriter<io::Stdout>,
+    error: Option<io::Error>,
 }
 
 impl ConsoleIo {
     fn new() -> Self {
         Self {
             output: BufWriter::new(io::stdout()),
+            error: None,
         }
     }
 
-    fn flush(&mut self) {
-        let _ = self.output.flush();
+    fn flush(&mut self) -> io::Result<()> {
+        if let Some(error) = self.error.take() {
+            return Err(error);
+        }
+        self.output.flush()
     }
 }
 
 impl RuntimeIo for ConsoleIo {
     fn write(&mut self, text: &str) {
-        let _ = self.output.write_all(text.as_bytes());
+        if self.error.is_none() {
+            self.error = self.output.write_all(text.as_bytes()).err();
+        }
     }
 
     fn read_line(&mut self) -> Result<String, String> {
-        self.flush();
+        self.flush().map_err(|error| error.to_string())?;
         read_console_line()
     }
 }
@@ -77,7 +84,10 @@ fn main() -> ExitCode {
 
     let mut io = ConsoleIo::new();
     let result = potoo_portugol_interpreter::execute(&source, &mut io);
-    io.flush();
+    if let Err(error) = io.flush() {
+        eprintln!("output failed: {error}");
+        return ExitCode::FAILURE;
+    }
 
     match result {
         Ok(_) => ExitCode::SUCCESS,

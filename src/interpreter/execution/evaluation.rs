@@ -6,6 +6,11 @@ impl<'a> Interpreter<'a> {
         expression: &Expression,
     ) -> Result<Value, Diagnostic> {
         let value = self.evaluate_inner(expression)?;
+        // A stopped function has no value. Unwind before its caller can use it
+        // in an operator, assignment, or host call.
+        if self.stopped {
+            return Err(runtime_error(expression, "execução interrompida"));
+        }
         self.validate_string_size(&value, expression)?;
         Ok(value)
     }
@@ -20,6 +25,8 @@ impl<'a> Interpreter<'a> {
             | ExpressionKind::Logical(_)
             | ExpressionKind::Character(_)
             | ExpressionKind::String(_)
+            | ExpressionKind::Utf16Character(_)
+            | ExpressionKind::Utf16String(_)
             | ExpressionKind::ArrayLiteral(_)
             | ExpressionKind::Variable(_) => self.evaluate_literal_or_variable(expression),
             ExpressionKind::Unary { .. } | ExpressionKind::Binary { .. } => {
@@ -46,6 +53,8 @@ impl<'a> Interpreter<'a> {
             ExpressionKind::Logical(value) => Ok(Value::Logical(*value)),
             ExpressionKind::Character(value) => Ok(Value::Character(*value)),
             ExpressionKind::String(value) => Ok(Value::String(value.clone())),
+            ExpressionKind::Utf16Character(value) => Ok(Value::Utf16Character(*value)),
+            ExpressionKind::Utf16String(value) => Ok(Value::Utf16String(value.clone())),
             ExpressionKind::ArrayLiteral(_) => Err(runtime_error(
                 expression,
                 "valores entre chaves só podem iniciar vetores e matrizes",
@@ -158,14 +167,25 @@ impl<'a> Interpreter<'a> {
                     self.read_into(arguments, expression)?;
                     return Ok(Value::Null);
                 }
-                if name == "escreva" {
-                    let mut output = String::new();
+                if name == crate::language_info::WRITE_NAME {
+                    let mut output = Vec::new();
+                    let mut output_bytes = 0usize;
                     for argument in arguments {
-                        let text = self.evaluate(argument)?.to_text();
+                        let units = self.evaluate(argument)?.output_units();
+                        let mut text_bytes = crate::utf16_byte_len(&units);
+                        if output
+                            .last()
+                            .is_some_and(|unit| (0xD800..=0xDBFF).contains(unit))
+                            && units
+                                .first()
+                                .is_some_and(|unit| (0xDC00..=0xDFFF).contains(unit))
+                        {
+                            text_bytes = text_bytes.saturating_sub(2);
+                        }
                         let next_size = self
                             .output_bytes
-                            .checked_add(output.len())
-                            .and_then(|size| size.checked_add(text.len()))
+                            .checked_add(output_bytes)
+                            .and_then(|size| size.checked_add(text_bytes))
                             .ok_or_else(|| {
                                 runtime_error(expression, "limite de saída do programa excedido")
                             })?;
@@ -178,7 +198,8 @@ impl<'a> Interpreter<'a> {
                                 ),
                             ));
                         }
-                        output.push_str(&text);
+                        output_bytes += text_bytes;
+                        output.extend(units);
                     }
                     self.write_output(&output, expression)?;
                     return Ok(Value::Null);
@@ -234,6 +255,8 @@ impl<'a> Interpreter<'a> {
                             &values,
                             expression,
                             self.string_limit,
+                            self.io,
+                            &mut self.stopped,
                         )? {
                             return Ok(result);
                         }

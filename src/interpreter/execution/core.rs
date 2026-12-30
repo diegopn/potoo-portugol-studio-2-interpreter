@@ -31,9 +31,9 @@ impl<'a> Interpreter<'a> {
             array_elements_allocated: 0,
             array_element_limit: options.max_array_elements,
             call_depth: 0,
-            util_start_time: SystemTime::now(),
+            util_start_time: std::time::Instant::now(),
             random_state: random_state.max(1),
-            objects: ObjectStore::default(),
+            objects: ObjectStore::new(options.max_array_elements),
             internet_timeout_millis: 2_000,
             custom_http_request: None,
             step_next: false,
@@ -42,9 +42,12 @@ impl<'a> Interpreter<'a> {
     }
 
     pub fn execute(mut self) -> Result<(), Vec<Diagnostic>> {
-        self.run()
-            .map(|_| ())
-            .map_err(|diagnostic| vec![diagnostic])
+        let result = self.run();
+        // Cancellation is a successful early exit, including inside expressions.
+        if self.stopped {
+            return Ok(());
+        }
+        result.map(|_| ()).map_err(|diagnostic| vec![diagnostic])
     }
 
     pub(in crate::interpreter) fn run(&mut self) -> Result<Value, Diagnostic> {
@@ -71,7 +74,7 @@ impl<'a> Interpreter<'a> {
             }
             Flow::Stop => return Ok(Value::Null),
         }
-        if !self.functions.contains_key("inicio") {
+        if !self.functions.contains_key(crate::ENTRY_POINT) {
             return Err(Diagnostic::new(
                 DiagnosticKind::Runtime,
                 "função 'inicio' não encontrada",
@@ -79,7 +82,7 @@ impl<'a> Interpreter<'a> {
                 1,
             ));
         }
-        self.call_function("inicio", &[], 1, 1)
+        self.call_function(crate::ENTRY_POINT, &[], 1, 1)
     }
 
     pub(in crate::interpreter) fn execute_statement(

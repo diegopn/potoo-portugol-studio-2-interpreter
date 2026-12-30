@@ -75,8 +75,7 @@ impl<'a> Analyzer<'a> {
             }
             Op::Less | Op::LessEqual | Op::Greater | Op::GreaterEqual => {
                 if is_numeric(left) && is_numeric(right)
-                    || left == right
-                        && matches!(left, ValueType::Scalar(Type::String | Type::Character))
+                    || left == ValueType::Scalar(Type::Character) && left == right
                 {
                     Ok(ValueType::Scalar(Type::Logical))
                 } else {

@@ -101,10 +101,7 @@ impl<'a> Interpreter<'a> {
                 Value::Null
             }
             "tempo_decorrido" => {
-                let elapsed = SystemTime::now()
-                    .duration_since(self.util_start_time)
-                    .unwrap_or_default()
-                    .as_millis() as i32;
+                let elapsed = self.util_start_time.elapsed().as_millis() as i32;
                 Value::Integer(i64::from(elapsed))
             }
             "obter_diretorio_usuario" => {

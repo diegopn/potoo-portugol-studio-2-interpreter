@@ -16,16 +16,18 @@ impl<'a> Interpreter<'a> {
                 "o corpo da requisição excede 10 MiB",
             ));
         }
-        let response = self
-            .io
-            .portugol_http_request(HttpRequest {
-                method: method.to_owned(),
-                url: url.to_owned(),
-                headers,
-                body,
-                timeout_millis,
-            })
-            .map_err(|message| runtime_error(expression, message))?;
+        let response = self.io.portugol_http_request(HttpRequest {
+            method: method.to_owned(),
+            url: url.to_owned(),
+            headers,
+            body,
+            timeout_millis,
+        });
+        if self.io.should_stop() {
+            self.stopped = true;
+            return Err(runtime_error(expression, "execução interrompida"));
+        }
+        let response = response.map_err(|message| runtime_error(expression, message))?;
         if response.body.len() > MAX_HTTP_RESPONSE_BYTES {
             return Err(runtime_error(expression, "a resposta HTTP excede 10 MiB"));
         }
@@ -78,12 +80,12 @@ impl<'a> Interpreter<'a> {
 
     pub(in crate::interpreter) fn write_output(
         &mut self,
-        text: &str,
+        units: &[u16],
         expression: &Expression,
     ) -> Result<(), Diagnostic> {
         let next_size = self
             .output_bytes
-            .checked_add(text.len())
+            .checked_add(crate::utf16_byte_len(units))
             .ok_or_else(|| runtime_error(expression, "limite de saída do programa excedido"))?;
         if next_size > self.output_limit {
             return Err(runtime_error(
@@ -95,7 +97,7 @@ impl<'a> Interpreter<'a> {
             ));
         }
         self.output_bytes = next_size;
-        self.io.write(text);
+        self.io.write_utf16(units);
         Ok(())
     }
 
@@ -104,9 +106,12 @@ impl<'a> Interpreter<'a> {
         value: &Value,
         expression: &Expression,
     ) -> Result<(), Diagnostic> {
-        if let Value::String(text) = value
-            && text.len() > self.string_limit
-        {
+        let size = match value {
+            Value::String(text) => text.len(),
+            Value::Utf16String(units) => crate::utf16_byte_len(units),
+            _ => 0,
+        };
+        if size > self.string_limit {
             return Err(runtime_error(
                 expression,
                 format!("texto excede o limite de {} bytes", self.string_limit),

@@ -50,7 +50,7 @@ These upstream materials are the references for Portugol Studio 2.0 compatibilit
 - `Matematica`: `PI`, `potencia`, `raiz`, `arredondar`, `logaritmo`, trigonometric functions, `valor_absoluto`, `maior_numero`, and `menor_numero`
 - `Texto`: `numero_caracteres`, `caixa_alta`, `caixa_baixa`, `substituir`, `preencher_a_esquerda`, `obter_caracter`, `posicao_texto`, and `extrair_subtexto`
 - `Tipos`: common conversions between strings, integers, reals, logical values, and characters
-- `Util`: vector and matrix sizes, `sorteia`, `aguarde`, time since first library use, and the user's home directory
+- `Util`: vector and matrix sizes, `sorteia`, `aguarde`, elapsed time since program initialization, and the user's home directory
 - `Calendario`: current date and time fields, plus full, short, and abbreviated weekday names
 - `Arquivos`: open, read, write, list, filter, create, delete, replace text with regular expressions, and select files. Hosts provide the file operations through `RuntimeIo`.
 - `Objetos`: in-memory objects, typed scalar and vector properties, JSON and XML input, JSON output, and object release
@@ -216,6 +216,14 @@ fn main() -> Result<(), Vec<potoo_portugol_interpreter::Diagnostic>> {
 ```
 
 Call `parse` instead of `execute` when a host needs to inspect the public syntax tree without running the program.
+
+Hosts can implement `RuntimeIo::should_stop` to interrupt execution, including CPU-bound loops. For stepping, return `true` from `is_debugging` and handle `on_statement`: its location and variable snapshot describe the statement about to execute, including blocks. Return `Step` to receive the next boundary, `Continue` to clear the pending step, or `Stop` to end successfully. Hosts that keep `is_debugging` enabled continue receiving callbacks after `Continue`.
+
+Portugol text operations preserve isolated UTF-16 units produced by indexing, slicing, keyboard conversion, or input. The existing `HostValue` interface remains available. Hosts can override `portugol_graphics_utf16` and `portugol_audio_utf16` to receive `Utf16HostValue` arguments. Their defaults convert valid Unicode to the existing interface and report an error for isolated units.
+
+`RuntimeIo::read_line_utf16` and `write_utf16` can preserve units at the terminal boundary. Their defaults use the existing UTF-8 methods and replace isolated output units with U+FFFD. File hosts can override the corresponding UTF-16 line methods. Other host services that require UTF-8 report an error for isolated units. The source parser still rejects isolated Unicode escapes because the public syntax tree uses Rust strings and characters.
+
+Graphics calls pass their numeric arguments to `portugol_graphics` as `HostValue` values. The host validates and applies `definir_opacidade`; the IDE accepts integral values from 0 through 255.
 
 `RuntimeIo::clear_output` can be implemented by hosts that want to handle `limpa()`; its default implementation does nothing. `execute_with_options` accepts limits for executed statements, output bytes, string values, total allocated array elements, and time spent waiting. The defaults are 1,000,000 steps, 1 MiB of output, 1 MiB per string, 100,000 array elements, and 30 seconds of waiting per run. Recursive calls are capped at 32 levels to protect the host stack, and the parser rejects statement or expression nesting beyond 128 levels.
 

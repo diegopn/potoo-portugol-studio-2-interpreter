@@ -176,3 +176,112 @@ fn host_can_stop_a_cpu_loop_outside_debugging_mode() {
 
     execute(source, &mut io).expect("the host can stop a CPU-bound loop");
 }
+
+#[test]
+fn stopping_inside_a_called_expression_does_not_execute_the_rest() {
+    #[derive(Default)]
+    struct StopInCall {
+        output: String,
+        checks: usize,
+    }
+
+    impl RuntimeIo for StopInCall {
+        fn write(&mut self, text: &str) {
+            self.output.push_str(text);
+        }
+        fn read_line(&mut self) -> Result<String, String> {
+            Err("unexpected input".into())
+        }
+        fn should_stop(&mut self) -> bool {
+            self.checks += 1;
+            self.checks >= 5
+        }
+    }
+
+    let source = r#"programa {
+      funcao inteiro f() {
+        enquanto (verdadeiro) { }
+        retorne 3
+      }
+      funcao inicio() {
+        escreva(f() + 1)
+        escreva("fim")
+      }
+    }"#;
+    let mut io = StopInCall::default();
+    execute(source, &mut io).expect("stopping a nested call is not a runtime error");
+    assert_eq!(io.output, "");
+}
+
+#[test]
+fn debug_and_normal_execution_agree_on_calls_and_diagnostics() {
+    #[derive(Default)]
+    struct TraceIo {
+        debugging: bool,
+        stop_line: Option<usize>,
+        points: Vec<ExecutionPoint>,
+        output: String,
+    }
+    impl RuntimeIo for TraceIo {
+        fn write(&mut self, text: &str) {
+            self.output.push_str(text);
+        }
+        fn read_line(&mut self) -> Result<String, String> {
+            Err("unexpected input".into())
+        }
+        fn is_debugging(&self) -> bool {
+            self.debugging
+        }
+        fn on_statement(&mut self, point: &ExecutionPoint) -> Result<ControlAction, String> {
+            self.points.push(point.clone());
+            Ok(if self.stop_line == Some(point.location.line) {
+                ControlAction::Stop
+            } else {
+                ControlAction::Step
+            })
+        }
+    }
+
+    let source = "programa {\n  funcao inteiro dobro(inteiro n) {\n    retorne n * 2\n  }\n  funcao inicio() {\n    inteiro x = 3\n    escreva(dobro(x) + 1)\n  }\n}";
+    let mut normal = TraceIo::default();
+    let mut debug = TraceIo {
+        debugging: true,
+        ..TraceIo::default()
+    };
+    assert_eq!(execute(source, &mut normal), execute(source, &mut debug));
+    assert_eq!(normal.output, "7");
+    assert_eq!(normal.output, debug.output);
+    let point = debug
+        .points
+        .iter()
+        .find(|point| point.location.line == 3)
+        .unwrap();
+    assert_eq!(point.location.column, 5);
+    assert!(
+        point
+            .variables
+            .iter()
+            .any(|variable| variable.name == "n" && variable.value == "3")
+    );
+
+    let mut stopped = TraceIo {
+        debugging: true,
+        stop_line: Some(3),
+        ..TraceIo::default()
+    };
+    execute(source, &mut stopped).expect("stopping inside a call succeeds");
+    assert!(stopped.output.is_empty());
+
+    let invalid = source.replace("n * 2", "n / (n - 3)");
+    let mut normal = TraceIo::default();
+    let mut debug = TraceIo {
+        debugging: true,
+        ..TraceIo::default()
+    };
+    let normal_error = execute(&invalid, &mut normal).unwrap_err();
+    let debug_error = execute(&invalid, &mut debug).unwrap_err();
+    assert_eq!(normal_error, debug_error);
+    assert_eq!(normal_error[0].kind, DiagnosticKind::Runtime);
+    assert_eq!(normal_error[0].line, 3);
+    assert_eq!(normal.output, debug.output);
+}

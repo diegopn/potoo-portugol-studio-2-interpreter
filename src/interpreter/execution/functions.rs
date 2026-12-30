@@ -22,6 +22,9 @@ impl<'a> Interpreter<'a> {
         let mut parameter_bindings = Vec::with_capacity(arguments.len());
         for (parameter, argument) in function.parameters.iter().zip(prepared_arguments) {
             let value = match argument {
+                PreparedArgument::Target { .. } => {
+                    unreachable!("arguments are resolved before binding")
+                }
                 PreparedArgument::Value {
                     value, dimensions, ..
                 } if dimensions > 0 => Rc::new(RefCell::new(value)),
@@ -137,22 +140,23 @@ impl<'a> Interpreter<'a> {
 
         let mut prepared_arguments = Vec::with_capacity(arguments.len());
         for (index, argument) in arguments.iter().enumerate() {
-            let by_reference = candidates[0].parameters[index].by_reference;
-            if candidates
+            let may_reference = candidates
                 .iter()
-                .any(|function| function.parameters[index].by_reference != by_reference)
+                .any(|function| function.parameters[index].by_reference);
+            if may_reference
+                && matches!(
+                    argument.kind,
+                    ExpressionKind::Variable(_) | ExpressionKind::Index { .. }
+                )
             {
-                return Err(runtime_error(
-                    argument,
-                    format!("a função '{name}' tem assinaturas ambíguas por valor e referência"),
-                ));
-            }
-            if by_reference {
-                let (ty, dimensions, value) = self.reference_target(argument)?;
-                prepared_arguments.push(PreparedArgument::Reference {
-                    value,
-                    ty,
-                    dimensions,
+                let target = self.prepare_target(argument)?;
+                let snapshot = target.value.borrow().clone();
+                prepared_arguments.push(PreparedArgument::Target {
+                    value: target.value,
+                    snapshot,
+                    ty: target.ty,
+                    dimensions: target.dimensions,
+                    is_constant: target.is_constant,
                 });
             } else {
                 let dimensions = self.target_dimensions(argument)?;
@@ -182,6 +186,29 @@ impl<'a> Interpreter<'a> {
             let mut compatible = true;
             for (parameter, argument) in function.parameters.iter().zip(&prepared_arguments) {
                 let argument_score = match argument {
+                    PreparedArgument::Target {
+                        ty,
+                        dimensions,
+                        is_constant,
+                        ..
+                    } if parameter.by_reference
+                        && !is_constant
+                        && *ty == parameter.ty
+                        && *dimensions == parameter.dimensions =>
+                    {
+                        Some(0)
+                    }
+                    PreparedArgument::Target { ty, dimensions, .. }
+                        if !parameter.by_reference && *dimensions == parameter.dimensions =>
+                    {
+                        if *ty == parameter.ty {
+                            Some(0)
+                        } else if *ty == Type::Integer && parameter.ty == Type::Real {
+                            Some(1)
+                        } else {
+                            None
+                        }
+                    }
                     PreparedArgument::Reference { ty, dimensions, .. }
                         if parameter.by_reference
                             && *ty == parameter.ty
@@ -244,21 +271,34 @@ impl<'a> Interpreter<'a> {
                 column,
             ));
         }
+        let prepared_arguments = prepared_arguments
+            .into_iter()
+            .zip(&function.parameters)
+            .map(|(argument, parameter)| match argument {
+                PreparedArgument::Target {
+                    value,
+                    ty,
+                    dimensions,
+                    ..
+                } if parameter.by_reference => PreparedArgument::Reference {
+                    value,
+                    ty,
+                    dimensions,
+                },
+                PreparedArgument::Target {
+                    snapshot,
+                    ty,
+                    dimensions,
+                    ..
+                } => PreparedArgument::Value {
+                    value: snapshot,
+                    ty,
+                    dimensions,
+                },
+                argument => argument,
+            })
+            .collect();
         Ok((function, prepared_arguments))
-    }
-
-    pub(in crate::interpreter) fn reference_target(
-        &mut self,
-        target: &Expression,
-    ) -> Result<(Type, usize, Rc<RefCell<Value>>), Diagnostic> {
-        let target_ref = self.prepare_target(target)?;
-        if target_ref.is_constant {
-            return Err(runtime_error(
-                target,
-                "não é possível passar uma constante por referência",
-            ));
-        }
-        Ok((target_ref.ty, target_ref.dimensions, target_ref.value))
     }
 
     pub(in crate::interpreter) fn target_dimensions(

@@ -1,4 +1,5 @@
 use crate::{Diagnostic, DiagnosticKind};
+use std::ops::Range;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum TokenKind {
@@ -7,6 +8,8 @@ pub enum TokenKind {
     Real(f64),
     String(String),
     Character(char),
+    Utf16Character(u16),
+    Utf16String(Vec<u16>),
     Newline,
     LeftParen,
     RightParen,
@@ -51,6 +54,7 @@ pub struct Token {
     pub kind: TokenKind,
     pub line: usize,
     pub column: usize,
+    pub(crate) range: Range<usize>,
 }
 
 struct Scanner<'a> {
@@ -60,7 +64,9 @@ struct Scanner<'a> {
     column: usize,
     token_line: usize,
     token_column: usize,
+    token_start: usize,
     tokens: Vec<Token>,
+    regions: Option<crate::editor::EditorRegions<'a>>,
 }
 
 impl<'a> Scanner<'a> {
@@ -72,18 +78,36 @@ impl<'a> Scanner<'a> {
             column: 1,
             token_line: 1,
             token_column: 1,
+            token_start: 0,
             tokens: Vec::new(),
+            regions: None,
         }
     }
 
-    fn scan(mut self) -> Result<Vec<Token>, Vec<Diagnostic>> {
+    fn cancelled(&self) -> bool {
+        self.regions
+            .as_ref()
+            .is_some_and(|regions| regions.cancelled())
+    }
+
+    fn record_region(&mut self, start: usize, literal: bool, closed: bool) {
+        if let Some(regions) = &mut self.regions {
+            regions.record(start, self.current, literal, closed);
+        }
+    }
+
+    fn scan(&mut self) -> Result<Vec<Token>, Vec<Diagnostic>> {
         while !self.is_at_end() {
+            if self.cancelled() {
+                return Err(Vec::new());
+            }
             if matches!(self.peek(), Some(' ' | '\t' | '\r')) {
                 self.skip_horizontal_whitespace();
                 continue;
             }
             self.token_line = self.line;
             self.token_column = self.column;
+            self.token_start = self.current;
             let character = self.advance();
             match character {
                 '\n' => {}
@@ -135,12 +159,16 @@ impl<'a> Scanner<'a> {
                     self.push(kind);
                 }
                 '/' => {
+                    let start = self.current - 1;
                     if self.matches('/') {
-                        while self.peek() != Some('\n') && !self.is_at_end() {
+                        while self.peek() != Some('\n') && !self.is_at_end() && !self.cancelled() {
                             self.advance();
                         }
+                        self.record_region(start, false, false);
                     } else if self.matches('*') {
-                        self.block_comment()?;
+                        let result = self.block_comment();
+                        self.record_region(start, false, result.is_ok());
+                        result?;
                     } else {
                         let kind = if self.matches('=') {
                             TokenKind::SlashEqual
@@ -182,8 +210,33 @@ impl<'a> Scanner<'a> {
                     };
                     self.push(kind);
                 }
-                '"' => self.string_literal()?,
-                '\'' => self.character_literal()?,
+                '"' | '\'' => {
+                    let start = self.current - 1;
+                    let result = if character == '"' {
+                        self.string_literal()
+                    } else {
+                        self.character_literal()
+                    };
+                    let mut closed = result.is_ok();
+                    if result.is_err() && self.regions.is_some() {
+                        while self
+                            .peek()
+                            .is_some_and(|c| character == '"' || (c != '\n' && c != '\r'))
+                            && !self.cancelled()
+                        {
+                            let next = self.advance();
+                            if next == character {
+                                closed = true;
+                                break;
+                            }
+                            if next == '\\' && !self.is_at_end() {
+                                self.advance();
+                            }
+                        }
+                    }
+                    self.record_region(start, true, closed);
+                    result?;
+                }
                 character if character.is_ascii_digit() => self.number(character)?,
                 character if is_identifier_start(character) => self.identifier(character),
                 character => {
@@ -200,13 +253,14 @@ impl<'a> Scanner<'a> {
             kind: TokenKind::Eof,
             line: self.line,
             column: self.column,
+            range: self.current..self.current,
         });
-        Ok(self.tokens)
+        Ok(std::mem::take(&mut self.tokens))
     }
 
     fn identifier(&mut self, first: char) {
         let mut value = String::from(first);
-        while self.peek().is_some_and(is_identifier_continue) {
+        while self.peek().is_some_and(is_identifier_continue) && !self.cancelled() {
             value.push(self.advance());
         }
         self.push(TokenKind::Identifier(value));
@@ -286,88 +340,95 @@ impl<'a> Scanner<'a> {
     }
 
     fn string_literal(&mut self) -> Result<(), Vec<Diagnostic>> {
-        let mut value = String::new();
+        let mut units = Vec::new();
         while let Some(character) = self.peek() {
+            if self.cancelled() {
+                return Err(Vec::new());
+            }
             if character == '"' {
                 self.advance();
-                self.push(TokenKind::String(value));
+                let token = match String::from_utf16(&units) {
+                    Ok(text) => TokenKind::String(text),
+                    Err(_) => TokenKind::Utf16String(units),
+                };
+                self.push(token);
                 return Ok(());
             }
             if character == '\\' {
                 self.advance();
                 match self.peek() {
                     Some('b' | 'f' | 'n' | 'r' | 't' | '\\' | '"' | '\'' | 'u' | '0'..='7') => {
-                        value.push(self.escape_character()?);
+                        units.push(self.escape_code_unit()?);
                     }
                     Some(_) => {
                         // The reference grammar keeps unknown string escapes literally.
-                        value.push('\\');
-                        value.push(self.advance());
+                        units.push(b'\\' as u16);
+                        units.extend(self.advance().encode_utf16(&mut [0; 2]).iter().copied());
                     }
                     None => return Err(self.error("sequência de escape incompleta")),
                 }
             } else {
-                value.push(self.advance());
+                units.extend(self.advance().encode_utf16(&mut [0; 2]).iter().copied());
             }
         }
         Err(self.error("texto não terminado"))
     }
 
     fn character_literal(&mut self) -> Result<(), Vec<Diagnostic>> {
-        let character = match self.peek() {
+        let token = match self.peek() {
             Some('\\') if self.peek_next() == Some('\'') && self.peek_third() != Some('\'') => {
-                self.advance()
+                TokenKind::Character(self.advance())
             }
             Some('\\') => {
                 self.advance();
-                self.escape_character()?
+                let unit = self.escape_code_unit()?;
+                if (0xD800..=0xDBFF).contains(&unit)
+                    && self.peek() == Some('\\')
+                    && self.peek_next() == Some('u')
+                {
+                    self.advance();
+                    self.advance();
+                    let low = self.unicode_code_unit()? as u16;
+                    let character = char::decode_utf16([unit, low])
+                        .next()
+                        .and_then(Result::ok)
+                        .filter(|_| (0xDC00..=0xDFFF).contains(&low))
+                        .ok_or_else(|| {
+                            self.error("literal de caracter deve conter um caractere")
+                        })?;
+                    TokenKind::Character(character)
+                } else if (0xD800..=0xDFFF).contains(&unit) {
+                    TokenKind::Utf16Character(unit)
+                } else {
+                    TokenKind::Character(char::from_u32(u32::from(unit)).unwrap())
+                }
             }
             None => return Err(self.error("caractere não terminado")),
-            Some(_) => self.advance(),
+            Some(_) => TokenKind::Character(self.advance()),
         };
         if !self.matches('\'') {
             return Err(self.error("literal de caracter deve conter um caractere"));
         }
-        self.push(TokenKind::Character(character));
+        self.push(token);
         Ok(())
     }
 
-    fn escape_character(&mut self) -> Result<char, Vec<Diagnostic>> {
+    fn escape_code_unit(&mut self) -> Result<u16, Vec<Diagnostic>> {
         if self.is_at_end() {
             return Err(self.error("sequência de escape incompleta"));
         }
         match self.advance() {
-            'b' => Ok('\u{0008}'),
-            'f' => Ok('\u{000c}'),
-            'n' => Ok('\n'),
-            'r' => Ok('\r'),
-            't' => Ok('\t'),
-            '\\' => Ok('\\'),
-            '"' => Ok('"'),
-            '\'' => Ok('\''),
-            'u' => {
-                let code_unit = self.unicode_code_unit()?;
-                let codepoint = if (0xD800..=0xDBFF).contains(&code_unit) {
-                    if self.peek() != Some('\\') || self.peek_next() != Some('u') {
-                        return Err(self.error("sequência Unicode alta sem par de substituição"));
-                    }
-                    self.advance();
-                    self.advance();
-                    let low = self.unicode_code_unit()?;
-                    if !(0xDC00..=0xDFFF).contains(&low) {
-                        return Err(self.error("par de substituição Unicode inválido"));
-                    }
-                    0x10000 + ((code_unit - 0xD800) << 10) + (low - 0xDC00)
-                } else if (0xDC00..=0xDFFF).contains(&code_unit) {
-                    return Err(self.error("sequência Unicode baixa sem par de substituição"));
-                } else {
-                    code_unit
-                };
-                char::from_u32(codepoint)
-                    .ok_or_else(|| self.error("sequência Unicode não representa um caractere"))
-            }
+            'b' => Ok(8),
+            'f' => Ok(12),
+            'n' => Ok(10),
+            'r' => Ok(13),
+            't' => Ok(9),
+            '\\' => Ok(b'\\' as u16),
+            '"' => Ok(b'"' as u16),
+            '\'' => Ok(b'\'' as u16),
+            'u' => self.unicode_code_unit().map(|unit| unit as u16),
             first @ '0'..='7' => {
-                let mut value = first as u32 - '0' as u32;
+                let mut value = first as u16 - '0' as u16;
                 let maximum_digits = if first <= '3' { 3 } else { 2 };
                 let mut digits = 1;
                 while digits < maximum_digits
@@ -375,11 +436,10 @@ impl<'a> Scanner<'a> {
                         .peek()
                         .is_some_and(|character| matches!(character, '0'..='7'))
                 {
-                    value = value * 8 + (self.advance() as u32 - '0' as u32);
+                    value = value * 8 + (self.advance() as u16 - '0' as u16);
                     digits += 1;
                 }
-                char::from_u32(value)
-                    .ok_or_else(|| self.error("escape octal fora do limite de caractere"))
+                Ok(value)
             }
             character => Err(self.error(format!("sequência de escape inválida '\\{character}'"))),
         }
@@ -400,7 +460,7 @@ impl<'a> Scanner<'a> {
     }
 
     fn block_comment(&mut self) -> Result<(), Vec<Diagnostic>> {
-        while !self.is_at_end() {
+        while !self.is_at_end() && !self.cancelled() {
             if self.peek() == Some('*') && self.peek_next() == Some('/') {
                 self.advance();
                 self.advance();
@@ -425,6 +485,7 @@ impl<'a> Scanner<'a> {
             kind,
             line: self.token_line,
             column: self.token_column,
+            range: self.token_start..self.current,
         });
     }
 
@@ -476,6 +537,67 @@ impl<'a> Scanner<'a> {
             false
         }
     }
+}
+
+/// Retains native tokens across lexical errors for highlighting.
+pub(crate) fn lex_for_highlight(source: &str, cancelled: &dyn Fn() -> bool) -> Option<Vec<Token>> {
+    let mut scanner = Scanner::new(source);
+    scanner.regions = Some(crate::editor::EditorRegions::new(cancelled));
+    loop {
+        if scanner.cancelled() {
+            return None;
+        }
+        match scanner.scan() {
+            Ok(tokens) => return (!cancelled()).then_some(tokens),
+            Err(_) if scanner.cancelled() => return None,
+            Err(_) => {
+                if scanner.current == scanner.token_start && !scanner.is_at_end() {
+                    scanner.advance();
+                }
+                if !source[scanner.token_start..].starts_with("/*") {
+                    scanner.push(TokenKind::Identifier(String::new()));
+                }
+            }
+        }
+    }
+}
+
+/// Retains invalid tokens for editor range selection without changing strict lexing.
+pub(crate) fn lex_for_editor(source: &str) -> Vec<Token> {
+    let mut scanner = Scanner::new(source);
+    scanner.regions = Some(crate::editor::EditorRegions::new(&|| false));
+    loop {
+        match scanner.scan() {
+            Ok(tokens) => return tokens,
+            Err(_) => {
+                if scanner.current == scanner.token_start && !scanner.is_at_end() {
+                    scanner.advance();
+                }
+                if !source[scanner.token_start..].starts_with("/*") {
+                    scanner.push(TokenKind::Identifier(String::new()));
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn editor_regions(
+    source: &str,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<Vec<crate::SourceRegion>> {
+    let mut scanner = Scanner::new(source);
+    scanner.regions = Some(crate::editor::EditorRegions::new(cancelled));
+    while !scanner.is_at_end() && !scanner.cancelled() {
+        let before = scanner.current;
+        if scanner.scan().is_ok() {
+            break;
+        }
+        if scanner.current == before && !scanner.is_at_end() {
+            scanner.advance();
+        }
+        scanner.tokens.clear();
+    }
+    scanner.regions?.finish(source)
 }
 
 pub fn scan(source: &str) -> Result<Vec<Token>, Vec<Diagnostic>> {
