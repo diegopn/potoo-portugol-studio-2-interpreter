@@ -49,3 +49,20 @@ fn standalone_includes_support_completion_without_an_enclosing_program() {
     assert_eq!(context.prefix, "Mat");
     assert_eq!(context.start, source.chars().count() - 3);
 }
+
+#[test]
+fn resolves_each_include_without_consuming_following_directives() {
+    let source = "programa {\n inclua biblioteca Matematica --> m\n inclua biblioteca Graficos --> g\n funcao inicio() { g. }\n}";
+    let cursor = source.chars().count();
+    assert!(editor_library_members(source, cursor, "m").contains(&"potencia"));
+    assert!(editor_library_members(source, cursor, "g").contains(&"desenhar_poligono"));
+}
+
+#[test]
+fn sources_without_includes_have_no_library_completion() {
+    let source = "programa { funcao inicio() { escreva(\"ação🙂\") } }";
+    for cursor in [0, 5, source.chars().count(), usize::MAX] {
+        assert!(editor_library_context(source, cursor).is_none());
+        assert!(editor_library_members(source, cursor, "Matematica").is_empty());
+    }
+}

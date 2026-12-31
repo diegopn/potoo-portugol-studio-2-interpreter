@@ -391,3 +391,20 @@ fn text_search_skips_partial_surrogates_and_handles_repeated_prefixes() {
         "2|1|6|-1"
     );
 }
+
+#[test]
+fn reference_and_value_overloads_preserve_argument_evaluation_order() {
+    assert_eq!(
+        run(r#"programa {
+  funcao inteiro alterar(cadeia &texto) { texto = "novo" retorne 1 }
+  funcao mostrar(inteiro &valor, inteiro n) { escreva(valor) }
+  funcao mostrar(cadeia valor, inteiro n) { escreva(valor) }
+  funcao inicio() {
+    cadeia texto = "antigo"
+    mostrar(texto, alterar(texto))
+    escreva("|", texto)
+  }
+}"#),
+        "antigo|novo"
+    );
+}

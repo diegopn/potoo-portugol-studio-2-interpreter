@@ -28,3 +28,13 @@ fn recovery_preserves_structures_and_continuations() {
     let continuation = "programa {\n funcao inicio() {\n  inteiro a =\n  escreva(1)\n }\n}";
     assert!(recoverable_statement_range(continuation, 4, 3).is_none());
 }
+
+#[test]
+fn completion_keeps_first_occurrence_across_scopes() {
+    let source =
+        "programa {\n funcao inicio() { inteiro valor }\n funcao outra() { inteiro valor }\n}";
+    assert_eq!(
+        editor_declared_identifiers(source),
+        ["inicio", "valor", "outra"]
+    );
+}

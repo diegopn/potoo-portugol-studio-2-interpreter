@@ -1,6 +1,6 @@
 use super::*;
 
-impl Parser {
+impl Parser<'_> {
     fn statement(&mut self) -> Result<Statement, Vec<Diagnostic>> {
         if self.statement_depth >= MAX_STATEMENT_NESTING {
             return Err(self.error("programa excede o limite de blocos aninhados"));

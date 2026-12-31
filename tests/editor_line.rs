@@ -26,3 +26,23 @@ fn inspects_nested_calls_signatures_and_return_types() {
     assert_eq!(returned.return_type.as_deref(), Some("inteiro"));
     assert!(editor_line(&program, source, 6).is_none());
 }
+
+#[test]
+fn header_lookup_respects_multiline_comments_and_line_bounds() {
+    let source = "/*\n  programa falso\n*/\nprograma {\n  funcao inicio() {}\n}\n";
+    let program = parse(source).expect("valid program");
+    assert!(editor_line(&program, source, 0).is_none());
+    assert!(editor_line(&program, source, 2).is_none());
+    assert_eq!(
+        editor_line(&program, source, 4).unwrap().construct,
+        C::Program
+    );
+    assert!(editor_line(&program, source, 8).is_none());
+    let with_invalid_tail = format!("{source}@ \"incompleto");
+    assert_eq!(
+        editor_line(&program, &with_invalid_tail, 4)
+            .unwrap()
+            .construct,
+        C::Program
+    );
+}

@@ -2,7 +2,7 @@ mod declarations;
 mod expressions;
 mod statements;
 
-use std::mem::discriminant;
+use std::{borrow::Cow, mem::discriminant};
 
 use crate::{
     Diagnostic, DiagnosticKind, ast::*, language_info::is_reserved_word, lexer::Token,
@@ -12,8 +12,8 @@ use crate::{
 const MAX_STATEMENT_NESTING: usize = 128;
 const MAX_EXPRESSION_NESTING: usize = 128;
 
-pub struct Parser {
-    tokens: Vec<Token>,
+pub struct Parser<'a> {
+    tokens: Cow<'a, [Token]>,
     pub(super) current: usize,
     pub(super) statement_depth: usize,
     pub(super) expression_depth: usize,
@@ -22,7 +22,7 @@ pub struct Parser {
 
 // Parse an include with the same rules used by the program parser.
 pub(crate) fn editor_include(tokens: &[Token]) -> Option<(Library, usize)> {
-    let mut parser = Parser::new(tokens.to_vec());
+    let mut parser = Parser::new(tokens);
     if !parser.check_word("inclua") {
         return None;
     }
@@ -30,10 +30,10 @@ pub(crate) fn editor_include(tokens: &[Token]) -> Option<(Library, usize)> {
     Some((library, parser.current))
 }
 
-impl Parser {
-    pub fn new(tokens: Vec<Token>) -> Self {
+impl<'a> Parser<'a> {
+    pub fn new(tokens: impl Into<Cow<'a, [Token]>>) -> Self {
         Self {
-            tokens,
+            tokens: tokens.into(),
             current: 0,
             statement_depth: 0,
             expression_depth: 0,
