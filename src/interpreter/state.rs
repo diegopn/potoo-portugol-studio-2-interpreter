@@ -202,7 +202,7 @@ pub(super) struct PreparedTarget {
 pub(super) enum PreparedArgument {
     Target {
         value: Rc<RefCell<Value>>,
-        snapshot: Value,
+        snapshot: Option<Value>,
         ty: Type,
         dimensions: usize,
         is_constant: bool,

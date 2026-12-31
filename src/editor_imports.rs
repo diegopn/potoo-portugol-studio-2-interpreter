@@ -10,10 +10,11 @@ pub struct EditorLibraryContext {
 }
 
 fn before_cursor(source: &str, cursor: usize) -> Option<&str> {
-    let byte = source.char_indices().nth(cursor).map_or_else(
-        || (source.chars().count() == cursor).then_some(source.len()),
-        |(byte, _)| Some(byte),
-    )?;
+    let byte = source
+        .char_indices()
+        .map(|(byte, _)| byte)
+        .chain(std::iter::once(source.len()))
+        .nth(cursor)?;
     source.get(..byte)
 }
 
@@ -54,6 +55,9 @@ fn imports(tokens: &[Token]) -> Vec<(Library, usize, usize)> {
 
 /// Returns the native include-name completion context at a character offset.
 pub fn editor_library_context(source: &str, cursor: usize) -> Option<EditorLibraryContext> {
+    if !source.contains("inclua") {
+        return None;
+    }
     let before = before_cursor(source, cursor)?;
     let empty_prefix = before.chars().next_back().is_some_and(char::is_whitespace);
     let synthetic = empty_prefix.then(|| format!("{before}__editor_library__"));
@@ -83,6 +87,9 @@ pub fn editor_library_context(source: &str, cursor: usize) -> Option<EditorLibra
 
 /// Resolves a library name or alias using the same case rules as the interpreter.
 pub fn editor_library_members(source: &str, cursor: usize, owner: &str) -> &'static [&'static str] {
+    if !source.contains("inclua") {
+        return &[];
+    }
     let Some(before) = before_cursor(source, cursor) else {
         return &[];
     };

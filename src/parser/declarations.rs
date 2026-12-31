@@ -1,6 +1,6 @@
 use super::*;
 
-impl Parser {
+impl Parser<'_> {
     pub(super) fn function(&mut self) -> Result<Function, Vec<Diagnostic>> {
         let start = self.advance().clone();
         let return_type = if self.matches_word("vazio") {

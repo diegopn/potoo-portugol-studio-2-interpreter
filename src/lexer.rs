@@ -66,6 +66,7 @@ struct Scanner<'a> {
     token_column: usize,
     token_start: usize,
     tokens: Vec<Token>,
+    collect_tokens: bool,
     regions: Option<crate::editor::EditorRegions<'a>>,
 }
 
@@ -80,6 +81,7 @@ impl<'a> Scanner<'a> {
             token_column: 1,
             token_start: 0,
             tokens: Vec::new(),
+            collect_tokens: true,
             regions: None,
         }
     }
@@ -238,7 +240,7 @@ impl<'a> Scanner<'a> {
                     result?;
                 }
                 character if character.is_ascii_digit() => self.number(character)?,
-                character if is_identifier_start(character) => self.identifier(character),
+                character if is_identifier_start(character) => self.identifier(),
                 character => {
                     return Err(vec![Diagnostic::new(
                         DiagnosticKind::Lexical,
@@ -249,21 +251,22 @@ impl<'a> Scanner<'a> {
                 }
             }
         }
-        self.tokens.push(Token {
-            kind: TokenKind::Eof,
-            line: self.line,
-            column: self.column,
-            range: self.current..self.current,
-        });
+        self.token_start = self.current;
+        self.token_line = self.line;
+        self.token_column = self.column;
+        self.push(TokenKind::Eof);
         Ok(std::mem::take(&mut self.tokens))
     }
 
-    fn identifier(&mut self, first: char) {
-        let mut value = String::from(first);
+    fn identifier(&mut self) {
         while self.peek().is_some_and(is_identifier_continue) && !self.cancelled() {
-            value.push(self.advance());
+            self.advance();
         }
-        self.push(TokenKind::Identifier(value));
+        if self.collect_tokens {
+            self.push(TokenKind::Identifier(
+                self.source[self.token_start..self.current].to_owned(),
+            ));
+        }
     }
 
     fn number(&mut self, first: char) -> Result<(), Vec<Diagnostic>> {
@@ -273,20 +276,21 @@ impl<'a> Scanner<'a> {
                 .is_some_and(|character| matches!(character, 'x' | 'X'))
         {
             self.advance();
-            let mut digits = String::new();
+            let digits_start = self.current;
             while self
                 .peek()
                 .is_some_and(|character| character.is_ascii_hexdigit())
             {
-                digits.push(self.advance());
+                self.advance();
             }
+            let digits = &self.source[digits_start..self.current];
             if digits.is_empty() {
                 return Err(self.error("literal hexadecimal inválido"));
             }
             if digits.len() > 6 {
                 return Err(self.error("literal hexadecimal inválido"));
             }
-            let value = i64::from_str_radix(&digits, 16).map_err(|_| {
+            let value = i64::from_str_radix(digits, 16).map_err(|_| {
                 vec![Diagnostic::new(
                     DiagnosticKind::Lexical,
                     "literal inteiro fora do limite",
@@ -297,24 +301,24 @@ impl<'a> Scanner<'a> {
             self.push(TokenKind::Integer(value));
             return Ok(());
         }
-        let mut value = String::from(first);
         let starts_with_decimal = first == '.';
         while self
             .peek()
             .is_some_and(|character| character.is_ascii_digit())
         {
-            value.push(self.advance());
+            self.advance();
         }
 
         if !starts_with_decimal && self.peek() == Some('.') {
-            value.push(self.advance());
+            self.advance();
             while self
                 .peek()
                 .is_some_and(|character| character.is_ascii_digit())
             {
-                value.push(self.advance());
+                self.advance();
             }
         }
+        let value = &self.source[self.token_start..self.current];
         if starts_with_decimal || value.contains('.') {
             let number = value.parse::<f64>().map_err(|_| {
                 vec![Diagnostic::new(
@@ -481,6 +485,9 @@ impl<'a> Scanner<'a> {
     }
 
     fn push(&mut self, kind: TokenKind) {
+        if !self.collect_tokens {
+            return;
+        }
         self.tokens.push(Token {
             kind,
             line: self.token_line,
@@ -586,6 +593,7 @@ pub(crate) fn editor_regions(
     cancelled: &dyn Fn() -> bool,
 ) -> Option<Vec<crate::SourceRegion>> {
     let mut scanner = Scanner::new(source);
+    scanner.collect_tokens = false;
     scanner.regions = Some(crate::editor::EditorRegions::new(cancelled));
     while !scanner.is_at_end() && !scanner.cancelled() {
         let before = scanner.current;

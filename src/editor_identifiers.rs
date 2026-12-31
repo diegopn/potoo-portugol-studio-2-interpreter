@@ -50,9 +50,9 @@ pub fn editor_declared_identifiers(source: &str) -> Vec<String> {
         collect_declarations(statement, &mut declarations);
     }
     for function in &program.functions {
-        declarations.push((function.line, function.column, function.name.clone()));
+        declarations.push((function.line, function.column, function.name.as_str()));
         for parameter in &function.parameters {
-            declarations.push((function.line, function.column, parameter.name.clone()));
+            declarations.push((function.line, function.column, parameter.name.as_str()));
         }
         collect_declarations(&function.body, &mut declarations);
     }
@@ -60,19 +60,19 @@ pub fn editor_declared_identifiers(source: &str) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     declarations
         .into_iter()
-        .filter_map(|(_, _, name)| seen.insert(name.clone()).then_some(name))
+        .filter_map(|(_, _, name)| seen.insert(name).then(|| name.to_owned()))
         .collect()
 }
-fn collect_declarations(
-    statement: &crate::ast::Statement,
-    declarations: &mut Vec<(usize, usize, String)>,
+fn collect_declarations<'a>(
+    statement: &'a crate::ast::Statement,
+    declarations: &mut Vec<(usize, usize, &'a str)>,
 ) {
     use crate::ast::StatementKind;
 
     match &statement.kind {
         StatementKind::Variables(variables) => {
             for variable in variables {
-                declarations.push((statement.line, statement.column, variable.name.clone()));
+                declarations.push((statement.line, statement.column, variable.name.as_str()));
             }
         }
         StatementKind::Block(statements) => {

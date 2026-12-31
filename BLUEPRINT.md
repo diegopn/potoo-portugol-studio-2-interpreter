@@ -4,7 +4,7 @@
 
 Implements Portugol Studio 2 parsing and semantic checks, then executes with a large host-service surface for graphics, files, audio, input, calendar and web operations. This document describes the current local implementation and the boundaries future changes should preserve. The interpreter remains an independent Rust crate; IDE adapters and cross-interpreter orchestration belong outside this repository.
 
-- Package: `potoo-portugol-interpreter` `0.4.0`
+- Package: `potoo-portugol-interpreter` `0.5.0`
 - License: `GPL-3.0-or-later`
 - Repository: https://github.com/diegopn/potoo-portugol-studio-2-interpreter
 - Executable target(s):

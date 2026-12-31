@@ -150,7 +150,10 @@ impl<'a> Interpreter<'a> {
                 )
             {
                 let target = self.prepare_target(argument)?;
-                let snapshot = target.value.borrow().clone();
+                let snapshot = candidates
+                    .iter()
+                    .any(|function| !function.parameters[index].by_reference)
+                    .then(|| target.value.borrow().clone());
                 prepared_arguments.push(PreparedArgument::Target {
                     value: target.value,
                     snapshot,
@@ -291,7 +294,7 @@ impl<'a> Interpreter<'a> {
                     dimensions,
                     ..
                 } => PreparedArgument::Value {
-                    value: snapshot,
+                    value: snapshot.expect("value parameter has a snapshot"),
                     ty,
                     dimensions,
                 },
